@@ -38,6 +38,7 @@ const T = {
     demo: "一键初始化测试数据",
     csv: "导出工资 CSV",
     empTab: "员工管理",
+    shiftTab: "排班申报",
     attTab: "考勤记录",
     reqTab: "申请审批",
     payTab: "工资结算",
@@ -84,6 +85,17 @@ const T = {
     actualWork: "实工",
     overtime: "加班",
     nightWork: "深夜",
+    shiftFormTitle: "提交下月出勤计划（排班申报）",
+    targetMonth: "申报月份",
+    addShiftDay: "+ 添加出勤日",
+    shiftNotePlaceholder: "排班备注（如：每周二四可全天、希望早班等）",
+    submitShift: "提交下月出勤计划",
+    shiftSubmitted: "下月出勤计划已提交，等待管理员确认",
+    shiftConfirm: "确认排班",
+    shiftReturn: "退回修改",
+    noShifts: "暂无排班申报记录",
+    myShiftsTitle: "我的下月出勤申报记录",
+    daysUnit: "天",
     cats: {
       fix: "补卡修改",
       comp: "调休（休息+补班）",
@@ -95,12 +107,18 @@ const T = {
       approved: "已批准",
       rejected: "已驳回",
     },
+    shiftStatuses: {
+      pending: "待确认",
+      confirmed: "已确认排班",
+      returned: "已退回",
+    },
     attStatus: {
       正常: "正常",
       补卡已批: "补卡已批",
       "调休(不扣薪)": "调休(不扣薪)",
       调休补班: "调休补班",
       有薪休假: "有薪休假",
+      排班已定: "排班已定",
     },
   },
   ja: {
@@ -111,6 +129,7 @@ const T = {
     demo: "テストデータ初期化",
     csv: "給与 CSV 出力",
     empTab: "社員管理",
+    shiftTab: "シフト希望",
     attTab: "勤怠一覧",
     reqTab: "申請承認",
     payTab: "給与計算",
@@ -157,6 +176,17 @@ const T = {
     actualWork: "実働",
     overtime: "残業",
     nightWork: "深夜",
+    shiftFormTitle: "来月の出勤予定（シフト希望提出）",
+    targetMonth: "対象月",
+    addShiftDay: "+ 出勤日を追加",
+    shiftNotePlaceholder: "備考（例：火・木は終日可、早番希望など）",
+    submitShift: "シフト希望を送信",
+    shiftSubmitted: "来月のシフト希望を送信しました",
+    shiftConfirm: "シフト確定",
+    shiftReturn: "差戻し",
+    noShifts: "シフト希望の提出はまだありません",
+    myShiftsTitle: "提出済みのシフト希望一覧",
+    daysUnit: "日",
     cats: {
       fix: "打刻修正",
       comp: "振替休日（休日・振替日）",
@@ -168,12 +198,18 @@ const T = {
       approved: "承認済",
       rejected: "却下",
     },
+    shiftStatuses: {
+      pending: "確認待ち",
+      confirmed: "シフト確定",
+      returned: "差戻し",
+    },
     attStatus: {
       正常: "通常",
       补卡已批: "打刻修正済",
       "调休(不扣薪)": "振替休日",
       调休补班: "振替出勤",
       有薪休假: "有給休暇",
+      排班已定: "シフト確定",
     },
   },
 };
@@ -190,10 +226,15 @@ function jstNow() {
     hour12: false,
   }).formatToParts(new Date());
   const m = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const y = Number(m.year);
+  const mo = Number(m.month);
+  const nextY = mo === 12 ? y + 1 : y;
+  const nextM = mo === 12 ? "01" : String(mo + 1).padStart(2, "0");
   return {
     date: `${m.year}-${m.month}-${m.day}`,
     time: `${m.hour}:${m.minute}`,
     month: `${m.year}-${m.month}`,
+    nextMonth: `${nextY}-${nextM}`,
     full: `${m.year}-${m.month}-${m.day} ${m.hour}:${m.minute}:${m.second} JST`,
   };
 }
@@ -280,6 +321,7 @@ export default function App() {
   const [emps, setEmps] = useState([]);
   const [atts, setAtts] = useState([]);
   const [reqs, setReqs] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [slips, setSlips] = useState([]);
   const [devCode, setDevCode] = useState("888666");
   const [bound, setBound] = useState(false);
@@ -300,6 +342,7 @@ export default function App() {
   const [kPin, setKPin] = useState("1234");
   const [kMsg, setKMsg] = useState("");
   const [codeIn, setCodeIn] = useState("");
+
   const [reqForm, setReqForm] = useState({
     cat: "fix",
     date: jstNow().date,
@@ -310,6 +353,13 @@ export default function App() {
     newRate: 1350,
     reason: "",
   });
+
+  const initNextMonth = jstNow().nextMonth;
+  const [shiftMonth, setShiftMonth] = useState(initNextMonth);
+  const [shiftItems, setShiftItems] = useState([
+    { date: `${initNextMonth}-01`, inTime: "09:00", outTime: "18:00" },
+  ]);
+  const [shiftNote, setShiftNote] = useState("");
 
   const t = T[lang];
   const isAdmin = Boolean(
@@ -365,6 +415,7 @@ export default function App() {
       setEmps([]);
       setAtts([]);
       setReqs([]);
+      setShifts([]);
       setSlips([]);
       return;
     }
@@ -386,6 +437,11 @@ export default function App() {
       list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
       setReqs(list);
     });
+    const unsubShifts = onSnapshot(collection(db, `${base}/shifts`), (snap) => {
+      const list = snap.docs.map((d) => d.data());
+      list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
+      setShifts(list);
+    });
     const unsubSlips = onSnapshot(collection(db, `${base}/payslips`), (snap) => {
       setSlips(snap.docs.map((d) => d.data()));
     });
@@ -397,6 +453,7 @@ export default function App() {
       unsubEmps();
       unsubAtts();
       unsubReqs();
+      unsubShifts();
       unsubSlips();
       unsubCfg();
     };
@@ -571,6 +628,49 @@ export default function App() {
     if (cur[field]) return setKMsg(`今日已打过「${label}」(${cur[field]})`);
     await saveDoc("attendance", id, { ...cur, [field]: now.time });
     setKMsg(`打卡成功：${emp.name} ${label} ${now.time}`);
+  };
+
+  const submitShiftPlan = async (e) => {
+    e.preventDefault();
+    if (!myEmp) return;
+    const validItems = shiftItems.filter((it) => it.date);
+    if (!validItems.length) return;
+    const id = `S_${shiftMonth}_${myEmp.no}_${Date.now()}`;
+    await saveDoc("shifts", id, {
+      id,
+      month: shiftMonth,
+      no: myEmp.no,
+      name: myEmp.name,
+      items: validItems,
+      note: shiftNote.trim(),
+      status: "pending",
+      createdAt: now.full,
+    });
+    setShiftNote("");
+    setStatusMsg(t.shiftSubmitted);
+  };
+
+  const reviewShift = async (sh, ok) => {
+    if (!isAdmin) return;
+    await saveDoc("shifts", sh.id, { status: ok ? "confirmed" : "returned" });
+    if (ok && Array.isArray(sh.items)) {
+      for (const it of sh.items) {
+        if (!it.date) continue;
+        const attId = `${it.date}-${sh.no}`;
+        await saveDoc("attendance", attId, {
+          id: attId,
+          date: it.date,
+          month: it.date.slice(0, 7),
+          no: sh.no,
+          name: sh.name,
+          inTime: it.inTime || "09:00",
+          bStart: "",
+          bEnd: "",
+          outTime: it.outTime || "18:00",
+          status: "排班已定",
+        });
+      }
+    }
   };
 
   const submitReq = async (e) => {
@@ -788,6 +888,7 @@ export default function App() {
   const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
   const mySlips = myEmp ? slips.filter((s) => s.no === myEmp.no && s.pub) : [];
   const myReqs = myEmp ? reqs.filter((r) => r.no === myEmp.no) : [];
+  const myShifts = myEmp ? shifts.filter((s) => s.no === myEmp.no) : [];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 text-sm">
@@ -861,7 +962,7 @@ export default function App() {
           <>
             <div className="flex flex-wrap justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
-                {["empTab", "attTab", "reqTab", "payTab", "devTab"].map((k) => (
+                {["empTab", "shiftTab", "attTab", "reqTab", "payTab", "devTab"].map((k) => (
                   <button
                     key={k}
                     onClick={() => setTab(k)}
@@ -957,6 +1058,56 @@ export default function App() {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {tab === "shiftTab" && (
+              <div className="bg-white rounded-xl border divide-y">
+                {shifts.length === 0 ? (
+                  <div className="p-4 text-xs text-slate-400">{t.noShifts}</div>
+                ) : (
+                  shifts.map((sh) => (
+                    <div key={sh.id} className="p-3 flex flex-wrap justify-between items-start gap-2">
+                      <div className="space-y-1">
+                        <div>
+                          <strong>{sh.no} {sh.name}</strong> · {sh.month}（{sh.items?.length || 0}{t.daysUnit}）
+                        </div>
+                        <div className="text-xs font-mono text-slate-600 space-y-0.5">
+                          {(sh.items || []).map((it, idx) => (
+                            <div key={idx}>
+                              • {it.date} : {it.inTime} ~ {it.outTime}
+                            </div>
+                          ))}
+                        </div>
+                        {sh.note && (
+                          <div className="text-xs text-slate-500">
+                            {t.reasonShort}: {sh.note}
+                          </div>
+                        )}
+                      </div>
+                      {sh.status === "pending" ? (
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            onClick={() => reviewShift(sh, true)}
+                            className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs"
+                          >
+                            {t.shiftConfirm}
+                          </button>
+                          <button
+                            onClick={() => reviewShift(sh, false)}
+                            className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs"
+                          >
+                            {t.shiftReturn}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500 shrink-0">
+                          {t.shiftStatuses[sh.status] || sh.status}
+                        </span>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             )}
 
@@ -1102,6 +1253,94 @@ export default function App() {
                   </div>
                 </div>
 
+                <form onSubmit={submitShiftPlan} className="bg-white p-4 rounded-xl border space-y-2.5">
+                  <div className="font-bold">{t.shiftFormTitle}</div>
+                  <div className="space-y-1">
+                    <div className="text-xs text-slate-500">{t.targetMonth}</div>
+                    <input
+                      type="month"
+                      value={shiftMonth}
+                      onChange={(e) => {
+                        const mVal = e.target.value;
+                        setShiftMonth(mVal);
+                        setShiftItems([{ date: `${mVal}-01`, inTime: "09:00", outTime: "18:00" }]);
+                      }}
+                      className="w-full border rounded px-2.5 py-1.5"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    {shiftItems.map((it, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                        <input
+                          type="date"
+                          value={it.date}
+                          onChange={(e) => {
+                            const copy = [...shiftItems];
+                            copy[idx] = { ...copy[idx], date: e.target.value };
+                            setShiftItems(copy);
+                          }}
+                          className="col-span-5 border rounded px-2 py-1 text-xs"
+                        />
+                        <input
+                          type="time"
+                          value={it.inTime}
+                          onChange={(e) => {
+                            const copy = [...shiftItems];
+                            copy[idx] = { ...copy[idx], inTime: e.target.value };
+                            setShiftItems(copy);
+                          }}
+                          className="col-span-3 border rounded px-1.5 py-1 text-xs"
+                        />
+                        <input
+                          type="time"
+                          value={it.outTime}
+                          onChange={(e) => {
+                            const copy = [...shiftItems];
+                            copy[idx] = { ...copy[idx], outTime: e.target.value };
+                            setShiftItems(copy);
+                          }}
+                          className="col-span-3 border rounded px-1.5 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (shiftItems.length > 1) {
+                              setShiftItems(shiftItems.filter((_, i) => i !== idx));
+                            }
+                          }}
+                          className="col-span-1 text-rose-500 text-xs font-bold"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShiftItems([
+                        ...shiftItems,
+                        { date: `${shiftMonth}-01`, inTime: "09:00", outTime: "18:00" },
+                      ])
+                    }
+                    className="w-full py-1.5 border border-dashed rounded text-xs text-blue-600"
+                  >
+                    {t.addShiftDay}
+                  </button>
+
+                  <input
+                    placeholder={t.shiftNotePlaceholder}
+                    value={shiftNote}
+                    onChange={(e) => setShiftNote(e.target.value)}
+                    className="w-full border rounded px-2.5 py-1.5"
+                  />
+                  <button type="submit" className="w-full py-2 bg-emerald-600 text-white rounded-lg">
+                    {t.submitShift}
+                  </button>
+                </form>
+
                 <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
                   <div className="font-bold">{t.reqFormTitle}</div>
                   <div className="space-y-1">
@@ -1225,6 +1464,24 @@ export default function App() {
                             {t.confirmSlip}
                           </button>
                         )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="bg-white p-4 rounded-xl border space-y-2">
+                  <div className="font-bold">{t.myShiftsTitle}</div>
+                  {myShifts.length === 0 ? (
+                    <div className="text-xs text-slate-400">{t.noShifts}</div>
+                  ) : (
+                    myShifts.map((sh) => (
+                      <div key={sh.id} className="text-xs border-b pb-1.5 space-y-0.5">
+                        <div className="font-semibold">
+                          {sh.month}（{sh.items?.length || 0}{t.daysUnit}） · {t.statusLabel}：{t.shiftStatuses[sh.status] || sh.status}
+                        </div>
+                        <div className="font-mono text-slate-500">
+                          {(sh.items || []).map((it) => `${it.date} ${it.inTime}-${it.outTime}`).join(" / ")}
+                        </div>
                       </div>
                     ))
                   )}
