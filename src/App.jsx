@@ -1047,4 +1047,40 @@ export default function App() {
                   placeholder="PIN (如 1234)"
                   value={kPin}
                   onChange={(e) => setKPin(e.target.value)}
-                  className="w-full border rounded px-3 py-
+                  className="w-full border rounded px-3 py-2 font-mono"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => doClock("inTime", t.clockIn)}
+                    className="py-2.5 bg-emerald-600 text-white rounded-lg font-semibold"
+                  >
+                    {t.clockIn}
+                  </button>
+                  <button
+                    onClick={() => doClock("bStart", t.breakStart)}
+                    className="py-2.5 bg-amber-600 text-white rounded-lg font-semibold"
+                  >
+                    {t.breakStart}
+                  </button>
+                  <button
+                    onClick={() => doClock("bEnd", t.breakEnd)}
+                    className="py-2.5 bg-sky-600 text-white rounded-lg font-semibold"
+                  >
+                    {t.breakEnd}
+                  </button>
+                  <button
+                    onClick={() => doClock("outTime", t.clockOut)}
+                    className="py-2.5 bg-blue-600 text-white rounded-lg font-semibold"
+                  >
+                    {t.clockOut}
+                  </button>
+                </div>
+                {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded text-xs">{kMsg}</div>}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
