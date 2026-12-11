@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, signInAnonymously } from "firebase/auth";
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  GoogleAuthProvider,
+  signOut,
+} from "firebase/auth";
 import {
   getFirestore,
   collection,
@@ -19,12 +27,13 @@ const FIREBASE_CONFIG = {
 };
 
 const APP_ID = "kintai-jp-v1";
+const ADMIN_EMAILS = ["yu252188824@gmail.com"];
 
 const T = {
   zh: {
     title: "员工考勤与工资管理系统",
     admin: "管理员后台",
-    emp: "员工手机端",
+    emp: "员工个人端",
     kiosk: "iPad 打卡终端",
     demo: "一键初始化测试数据",
     csv: "导出工资 CSV",
@@ -42,7 +51,7 @@ const T = {
   ja: {
     title: "勤怠・給与管理システム",
     admin: "管理者画面",
-    emp: "従業員スマホ",
+    emp: "従業員マイページ",
     kiosk: "iPad 打刻端末",
     demo: "テストデータ初期化",
     csv: "給与 CSV 出力",
@@ -105,11 +114,18 @@ function calcHours(r) {
 
 export default function App() {
   const [lang, setLang] = useState("zh");
-  const [portal, setPortal] = useState("admin");
+  const [portal, setPortal] = useState("emp");
   const [tab, setTab] = useState("empTab");
   const [now, setNow] = useState(jstNow());
+  const [authInstance, setAuthInstance] = useState(null);
   const [db, setDb] = useState(null);
+  const [user, setUser] = useState(null);
   const [syncOk, setSyncOk] = useState(false);
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [isRegister, setIsRegister] = useState(false);
+  const [authError, setAuthError] = useState("");
 
   const [emps, setEmps] = useState([]);
   const [atts, setAtts] = useState([]);
@@ -120,6 +136,7 @@ export default function App() {
 
   const [formEmp, setFormEmp] = useState({
     name: "",
+    email: "",
     type: "part",
     rate: 1300,
     commType: "daily",
@@ -130,7 +147,6 @@ export default function App() {
   const [kPin, setKPin] = useState("1234");
   const [kMsg, setKMsg] = useState("");
   const [codeIn, setCodeIn] = useState("");
-  const [selEmp, setSelEmp] = useState("S001");
   const [reqForm, setReqForm] = useState({
     cat: "fix",
     date: jstNow().date,
@@ -141,6 +157,15 @@ export default function App() {
   });
 
   const t = T[lang];
+  const isAdmin = Boolean(
+    user?.email && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes(user.email.toLowerCase())
+  );
+
+  const myEmp = emps.find(
+    (e) =>
+      (user?.email && e.email && e.email.toLowerCase() === user.email.toLowerCase()) ||
+      (user?.uid && e.authUid === user.uid)
+  );
 
   useEffect(() => {
     const id = setInterval(() => setNow(jstNow()), 1000);
@@ -152,43 +177,93 @@ export default function App() {
       const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
       const auth = getAuth(app);
       const firestore = getFirestore(app);
+      setAuthInstance(auth);
       setDb(firestore);
 
-      signInAnonymously(auth).catch(() => {});
-
-      const base = `artifacts/${APP_ID}/public/data`;
-      const unsubEmps = onSnapshot(collection(firestore, `${base}/employees`), (snap) => {
-        setSyncOk(true);
-        setEmps(snap.docs.map((d) => d.data()));
-      });
-      const unsubAtts = onSnapshot(collection(firestore, `${base}/attendance`), (snap) => {
-        const list = snap.docs.map((d) => d.data());
-        list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
-        setAtts(list);
-      });
-      const unsubReqs = onSnapshot(collection(firestore, `${base}/requests`), (snap) => {
-        setReqs(snap.docs.map((d) => d.data()));
-      });
-      const unsubSlips = onSnapshot(collection(firestore, `${base}/payslips`), (snap) => {
-        setSlips(snap.docs.map((d) => d.data()));
-      });
-      const unsubCfg = onSnapshot(doc(firestore, `${base}/config/device`), (snap) => {
-        if (snap.exists() && snap.data().code) {
-          setDevCode(snap.data().code);
+      const unsubAuth = onAuthStateChanged(auth, (u) => {
+        setUser(u);
+        if (u && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes((u.email || "").toLowerCase())) {
+          setPortal("admin");
+        } else if (u) {
+          setPortal("emp");
         }
       });
 
-      return () => {
-        unsubEmps();
-        unsubAtts();
-        unsubReqs();
-        unsubSlips();
-        unsubCfg();
-      };
+      return () => unsubAuth();
     } catch {
       setSyncOk(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!db || !user) {
+      setSyncOk(false);
+      setEmps([]);
+      setAtts([]);
+      setReqs([]);
+      setSlips([]);
+      return;
+    }
+
+    const base = `artifacts/${APP_ID}/public/data`;
+    const unsubEmps = onSnapshot(collection(db, `${base}/employees`), (snap) => {
+      setSyncOk(true);
+      setEmps(snap.docs.map((d) => d.data()));
+    });
+    const unsubAtts = onSnapshot(collection(db, `${base}/attendance`), (snap) => {
+      const list = snap.docs.map((d) => d.data());
+      list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
+      setAtts(list);
+    });
+    const unsubReqs = onSnapshot(collection(db, `${base}/requests`), (snap) => {
+      setReqs(snap.docs.map((d) => d.data()));
+    });
+    const unsubSlips = onSnapshot(collection(db, `${base}/payslips`), (snap) => {
+      setSlips(snap.docs.map((d) => d.data()));
+    });
+    const unsubCfg = onSnapshot(doc(db, `${base}/config/device`), (snap) => {
+      if (snap.exists() && snap.data().code) setDevCode(snap.data().code);
+    });
+
+    return () => {
+      unsubEmps();
+      unsubAtts();
+      unsubReqs();
+      unsubSlips();
+      unsubCfg();
+    };
+  }, [db, user]);
+
+  const handleEmailAuth = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    if (!authInstance) return;
+    try {
+      if (isRegister) {
+        await createUserWithEmailAndPassword(authInstance, email.trim(), password);
+      } else {
+        await signInWithEmailAndPassword(authInstance, email.trim(), password);
+      }
+    } catch (err) {
+      setAuthError(err?.message || "登录失败，请检查邮箱或密码");
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setAuthError("");
+    if (!authInstance) return;
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(authInstance, provider);
+    } catch (err) {
+      setAuthError(err?.message || "Google 登录失败");
+    }
+  };
+
+  const handleLogout = async () => {
+    if (!authInstance) return;
+    await signOut(authInstance);
+  };
 
   const saveDoc = async (col, id, data) => {
     if (!db) return;
@@ -198,10 +273,31 @@ export default function App() {
   };
 
   const initDemo = async () => {
+    if (!isAdmin) return;
     const m = now.month;
     const dEmps = [
-      { no: "S001", name: "佐藤 健太", type: "full", rate: 320000, commType: "monthly", commRate: 15000, pin: "1234", active: true },
-      { no: "S002", name: "林 美咲", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
+      {
+        no: "S001",
+        name: "佐藤 健太",
+        email: "",
+        type: "full",
+        rate: 320000,
+        commType: "monthly",
+        commRate: 15000,
+        pin: "1234",
+        active: true,
+      },
+      {
+        no: "S002",
+        name: "林 美咲",
+        email: "",
+        type: "part",
+        rate: 1300,
+        commType: "daily",
+        commRate: 650,
+        pin: "2222",
+        active: true,
+      },
     ];
     for (const e of dEmps) await saveDoc("employees", e.no, e);
 
@@ -211,7 +307,7 @@ export default function App() {
     ];
     for (const a of dAtts) await saveDoc("attendance", a.id, a);
 
-    const dReq = {
+    await saveDoc("requests", "R1", {
       id: "R1",
       no: "S002",
       name: "林 美咲",
@@ -222,18 +318,18 @@ export default function App() {
       newRate: 0,
       reason: "调休申请（不扣薪）",
       status: "pending",
-    };
-    await saveDoc("requests", dReq.id, dReq);
+    });
     await saveDoc("config", "device", { code: devCode });
   };
 
   const addEmp = async (e) => {
     e.preventDefault();
-    if (!formEmp.name.trim()) return;
+    if (!isAdmin || !formEmp.name.trim()) return;
     const no = `S${String(emps.length + 1).padStart(3, "0")}`;
     await saveDoc("employees", no, {
       no,
       name: formEmp.name.trim(),
+      email: formEmp.email.trim().toLowerCase(),
       type: formEmp.type,
       rate: +formEmp.rate,
       commType: formEmp.commType,
@@ -241,7 +337,7 @@ export default function App() {
       pin: formEmp.pin || "1234",
       active: true,
     });
-    setFormEmp({ ...formEmp, name: "" });
+    setFormEmp({ ...formEmp, name: "", email: "" });
   };
 
   const doClock = async (field, label) => {
@@ -273,13 +369,12 @@ export default function App() {
 
   const submitReq = async (e) => {
     e.preventDefault();
-    const emp = emps.find((x) => x.no === selEmp) || emps[0];
-    if (!emp) return;
+    if (!myEmp) return;
     const id = `R${Date.now()}`;
     await saveDoc("requests", id, {
       id,
-      no: emp.no,
-      name: emp.name,
+      no: myEmp.no,
+      name: myEmp.name,
       ...reqForm,
       status: "pending",
     });
@@ -287,6 +382,7 @@ export default function App() {
   };
 
   const reviewReq = async (r, ok) => {
+    if (!isAdmin) return;
     await saveDoc("requests", r.id, { status: ok ? "approved" : "rejected" });
     if (!ok) return;
     if (r.cat === "fix") {
@@ -323,6 +419,7 @@ export default function App() {
   };
 
   const calcPayroll = async () => {
+    if (!isAdmin) return;
     const m = now.month;
     for (const e of emps) {
       const myAtt = atts.filter(
@@ -385,11 +482,77 @@ export default function App() {
     a.click();
   };
 
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-sm text-slate-800">
+        <div className="w-full max-w-sm bg-white p-6 rounded-2xl border shadow-sm space-y-4">
+          <div className="text-center space-y-1">
+            <div className="font-bold text-lg text-slate-900">{t.title}</div>
+            <div className="text-xs text-slate-500 font-mono">{now.full}</div>
+          </div>
+
+          <button
+            onClick={handleGoogleLogin}
+            className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-800"
+          >
+            使用 Google 账号登录
+          </button>
+
+          <div className="text-center text-xs text-slate-400">或使用邮箱密码</div>
+
+          <form onSubmit={handleEmailAuth} className="space-y-2.5">
+            <input
+              type="email"
+              required
+              placeholder="工作邮箱"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full border rounded-xl px-3 py-2"
+            />
+            <input
+              type="password"
+              required
+              minLength={6}
+              placeholder="密码（至少6位）"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full border rounded-xl px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700"
+            >
+              {isRegister ? "注册新账号" : "登录"}
+            </button>
+          </form>
+
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => setIsRegister(!isRegister)}
+              className="text-xs text-blue-600 underline"
+            >
+              {isRegister ? "已有账号？去登录" : "首次使用？注册邮箱账号"}
+            </button>
+          </div>
+
+          {authError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 text-rose-700 text-xs">{authError}</div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
+  const mySlips = myEmp ? slips.filter((s) => s.no === myEmp.no && s.pub) : [];
+  const myReqs = myEmp ? reqs.filter((r) => r.no === myEmp.no) : [];
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 text-sm">
       <header className="bg-white border-b p-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-base text-slate-900">{t.title}</span>
             <span
               className={`text-xs px-2 py-0.5 rounded-full ${
@@ -398,41 +561,61 @@ export default function App() {
                   : "bg-amber-50 text-amber-700 border border-amber-200"
               }`}
             >
-              {syncOk ? "云端已连接" : "连接云端中..."}
+              {syncOk ? "云端已连接" : "同步中..."}
+            </span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+              {isAdmin ? "角色：管理员" : myEmp ? `员工：${myEmp.no} ${myEmp.name}` : `账号：${user.email}`}
             </span>
           </div>
           <div className="text-xs text-slate-500 font-mono">{now.full}</div>
         </div>
+
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {[
-            ["admin", t.admin],
-            ["emp", t.emp],
-            ["kiosk", t.kiosk],
-          ].map(([k, lb]) => (
+          {isAdmin && (
             <button
-              key={k}
-              onClick={() => setPortal(k)}
+              onClick={() => setPortal("admin")}
               className={`px-2.5 py-1.5 rounded ${
-                portal === k ? "bg-blue-600 text-white" : "bg-slate-100"
+                portal === "admin" ? "bg-blue-600 text-white" : "bg-slate-100"
               }`}
             >
-              {lb}
+              {t.admin}
             </button>
-          ))}
+          )}
+          <button
+            onClick={() => setPortal("emp")}
+            className={`px-2.5 py-1.5 rounded ${
+              portal === "emp" ? "bg-blue-600 text-white" : "bg-slate-100"
+            }`}
+          >
+            {t.emp}
+          </button>
+          <button
+            onClick={() => setPortal("kiosk")}
+            className={`px-2.5 py-1.5 rounded ${
+              portal === "kiosk" ? "bg-blue-600 text-white" : "bg-slate-100"
+            }`}
+          >
+            {t.kiosk}
+          </button>
           <button
             onClick={() => setLang(lang === "zh" ? "ja" : "zh")}
             className="px-2.5 py-1.5 rounded border"
           >
             {lang === "zh" ? "日本語" : "中文"}
           </button>
-          <button onClick={initDemo} className="px-2.5 py-1.5 rounded bg-emerald-600 text-white">
-            {t.demo}
+          {isAdmin && (
+            <button onClick={initDemo} className="px-2.5 py-1.5 rounded bg-emerald-600 text-white">
+              {t.demo}
+            </button>
+          )}
+          <button onClick={handleLogout} className="px-2.5 py-1.5 rounded border text-rose-600">
+            退出
           </button>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto p-4 space-y-4">
-        {portal === "admin" && (
+        {portal === "admin" && isAdmin && (
           <>
             <div className="flex flex-wrap justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
@@ -457,12 +640,19 @@ export default function App() {
               <div className="space-y-4">
                 <form
                   onSubmit={addEmp}
-                  className="bg-white p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-6 gap-2"
+                  className="bg-white p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-7 gap-2"
                 >
                   <input
                     placeholder="姓名"
                     value={formEmp.name}
                     onChange={(e) => setFormEmp({ ...formEmp, name: e.target.value })}
+                    className="border rounded px-2 py-1.5"
+                  />
+                  <input
+                    type="email"
+                    placeholder="员工登录邮箱"
+                    value={formEmp.email}
+                    onChange={(e) => setFormEmp({ ...formEmp, email: e.target.value })}
                     className="border rounded px-2 py-1.5"
                   />
                   <select
@@ -500,10 +690,11 @@ export default function App() {
                 </form>
                 <div className="bg-white rounded-xl border divide-y">
                   {emps.map((e) => (
-                    <div key={e.no} className="p-3 flex justify-between items-center">
+                    <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
                       <span>
-                        <strong>{e.no}</strong> {e.name} ({e.type === "full" ? "正社員" : "パート"}) · ¥
-                        {Number(e.rate || 0).toLocaleString()} · 交通¥{e.commRate} · PIN:{e.pin}
+                        <strong>{e.no}</strong> {e.name} ({e.type === "full" ? "正社員" : "パート"}) ·{" "}
+                        {e.email || "未绑定邮箱"} · ¥{Number(e.rate || 0).toLocaleString()} · 交通¥
+                        {e.commRate} · PIN:{e.pin}
                       </span>
                       <button
                         onClick={() => saveDoc("employees", e.no, { active: !e.active })}
@@ -632,100 +823,122 @@ export default function App() {
 
         {portal === "emp" && (
           <div className="max-w-md mx-auto space-y-4">
-            <div className="bg-white p-3 rounded-xl border flex justify-between items-center">
-              <span>当前员工：</span>
-              <select
-                value={selEmp}
-                onChange={(e) => setSelEmp(e.target.value)}
-                className="border rounded px-2 py-1 bg-white"
-              >
-                {emps.map((e) => (
-                  <option key={e.no} value={e.no}>
-                    {e.no} {e.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
-              <div className="font-bold">提交补卡 / 请假 / 调休 / 调薪申请</div>
-              <select
-                value={reqForm.cat}
-                onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })}
-                className="w-full border rounded px-2.5 py-1.5 bg-white"
-              >
-                <option value="fix">补卡修改</option>
-                <option value="comp">调休（不扣薪）</option>
-                <option value="paid">有薪休假</option>
-                <option value="rate">时薪变更申请</option>
-              </select>
-              <input
-                type="date"
-                value={reqForm.date}
-                onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })}
-                className="w-full border rounded px-2.5 py-1.5"
-              />
-              {reqForm.cat === "fix" && (
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="time"
-                    value={reqForm.inTime}
-                    onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })}
-                    className="border rounded px-2 py-1.5"
-                  />
-                  <input
-                    type="time"
-                    value={reqForm.outTime}
-                    onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })}
-                    className="border rounded px-2 py-1.5"
-                  />
-                </div>
-              )}
-              {reqForm.cat === "rate" && (
-                <input
-                  type="number"
-                  value={reqForm.newRate}
-                  onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })}
-                  className="w-full border rounded px-2.5 py-1.5"
-                />
-              )}
-              <input
-                placeholder="申请原因"
-                value={reqForm.reason}
-                onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })}
-                className="w-full border rounded px-2.5 py-1.5"
-              />
-              <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-lg">
-                提交申请
-              </button>
-            </form>
-            <div className="bg-white p-4 rounded-xl border space-y-2">
-              <div className="font-bold">我的工资单</div>
-              {slips
-                .filter((s) => s.no === selEmp && s.pub)
-                .map((s) => (
-                  <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
-                    <div className="flex justify-between font-bold">
-                      <span>
-                        {s.month} (v{s.ver})
-                      </span>
-                      <span>¥{Number(s.total || 0).toLocaleString()}</span>
-                    </div>
-                    <div className="text-xs text-slate-600">
-                      基本¥{s.base} · 加班深夜¥{s.extra} · 交通¥{s.comm}
-                    </div>
-                    {s.conf ? (
-                      <div className="text-xs text-emerald-700">✓ 已确认 ({s.confAt})</div>
-                    ) : (
-                      <button
-                        onClick={() => saveDoc("payslips", s.id, { conf: true, confAt: now.full })}
-                        className="w-full py-1.5 bg-emerald-600 text-white rounded text-xs"
-                      >
-                        确认工资单
-                      </button>
-                    )}
+            {!myEmp ? (
+              <div className="bg-white p-4 rounded-xl border text-amber-800 bg-amber-50 text-xs space-y-1">
+                <div className="font-bold">当前登录账号尚未绑定员工档案</div>
+                <div>登录邮箱：{user.email}</div>
+                <div>请让管理员在「员工管理」中添加您的档案并填入该邮箱，即可查看您的个人考勤与工资单。</div>
+              </div>
+            ) : (
+              <>
+                <div className="bg-white p-4 rounded-xl border space-y-1">
+                  <div className="font-bold text-base">
+                    {myEmp.no} {myEmp.name}
                   </div>
-                ))}
-            </div>
+                  <div className="text-xs text-slate-500">
+                    绑定邮箱：{myEmp.email} · {myEmp.type === "full" ? "正社員" : "パート"}
+                  </div>
+                </div>
+
+                <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
+                  <div className="font-bold">提交补卡 / 请假 / 调休 / 调薪申请</div>
+                  <select
+                    value={reqForm.cat}
+                    onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })}
+                    className="w-full border rounded px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="fix">补卡修改</option>
+                    <option value="comp">调休（不扣薪）</option>
+                    <option value="paid">有薪休假</option>
+                    <option value="rate">时薪变更申请</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={reqForm.date}
+                    onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })}
+                    className="w-full border rounded px-2.5 py-1.5"
+                  />
+                  {reqForm.cat === "fix" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="time"
+                        value={reqForm.inTime}
+                        onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })}
+                        className="border rounded px-2 py-1.5"
+                      />
+                      <input
+                        type="time"
+                        value={reqForm.outTime}
+                        onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })}
+                        className="border rounded px-2 py-1.5"
+                      />
+                    </div>
+                  )}
+                  {reqForm.cat === "rate" && (
+                    <input
+                      type="number"
+                      value={reqForm.newRate}
+                      onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })}
+                      className="w-full border rounded px-2.5 py-1.5"
+                    />
+                  )}
+                  <input
+                    placeholder="申请原因"
+                    value={reqForm.reason}
+                    onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })}
+                    className="w-full border rounded px-2.5 py-1.5"
+                  />
+                  <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-lg">
+                    提交申请
+                  </button>
+                </form>
+
+                <div className="bg-white p-4 rounded-xl border space-y-2">
+                  <div className="font-bold">我的工资单</div>
+                  {mySlips.length === 0 ? (
+                    <div className="text-xs text-slate-400">暂无已发布的个人工资单</div>
+                  ) : (
+                    mySlips.map((s) => (
+                      <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
+                        <div className="flex justify-between font-bold">
+                          <span>
+                            {s.month} (v{s.ver})
+                          </span>
+                          <span>¥{Number(s.total || 0).toLocaleString()}</span>
+                        </div>
+                        <div className="text-xs text-slate-600">
+                          基本¥{s.base} · 加班深夜¥{s.extra} · 交通¥{s.comm}
+                        </div>
+                        {s.conf ? (
+                          <div className="text-xs text-emerald-700">✓ 已确认 ({s.confAt})</div>
+                        ) : (
+                          <button
+                            onClick={() => saveDoc("payslips", s.id, { conf: true, confAt: now.full })}
+                            className="w-full py-1.5 bg-emerald-600 text-white rounded text-xs"
+                          >
+                            确认工资单
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="bg-white p-4 rounded-xl border space-y-2">
+                  <div className="font-bold">我的考勤与申请记录</div>
+                  {myAtts.map((a) => (
+                    <div key={a.id} className="text-xs font-mono border-b pb-1.5">
+                      {a.date} · 出:{a.inTime || "-"} 退:{a.outTime || "-"} ({a.status})
+                    </div>
+                  ))}
+                  {myReqs.map((r) => (
+                    <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5">
+                      申请 [{r.cat}] {r.date} · 状态：{r.status}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
 
