@@ -121,6 +121,7 @@ export default function App() {
   const [db, setDb] = useState(null);
   const [user, setUser] = useState(null);
   const [syncOk, setSyncOk] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -274,6 +275,7 @@ export default function App() {
 
   const initDemo = async () => {
     if (!isAdmin) return;
+    setStatusMsg("正在初始化测试数据...");
     const m = now.month;
     const dEmps = [
       {
@@ -320,6 +322,7 @@ export default function App() {
       status: "pending",
     });
     await saveDoc("config", "device", { code: devCode });
+    setStatusMsg("测试数据已写入云端");
   };
 
   const addEmp = async (e) => {
@@ -338,6 +341,7 @@ export default function App() {
       active: true,
     });
     setFormEmp({ ...formEmp, name: "", email: "" });
+    setStatusMsg(`已新增员工 ${no}`);
   };
 
   const doClock = async (field, label) => {
@@ -568,6 +572,7 @@ export default function App() {
             </span>
           </div>
           <div className="text-xs text-slate-500 font-mono">{now.full}</div>
+          {statusMsg && <div className="text-xs text-emerald-700 mt-0.5">{statusMsg}</div>}
         </div>
 
         <div className="flex flex-wrap gap-1.5 text-xs">
