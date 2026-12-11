@@ -112,6 +112,18 @@ function calcHours(r) {
   };
 }
 
+function suggestNextNo(type, existingEmps) {
+  const prefix = type === "full" ? "F" : "P";
+  const nums = existingEmps
+    .filter((e) => (e.no || "").toUpperCase().startsWith(prefix))
+    .map((e) => {
+      const m = (e.no || "").match(/(\d+)$/);
+      return m ? parseInt(m[1], 10) : 0;
+    });
+  const nextNum = (nums.length ? Math.max(...nums) : 0) + 1;
+  return `${prefix}${String(nextNum).padStart(3, "0")}`;
+}
+
 export default function App() {
   const [lang, setLang] = useState("zh");
   const [portal, setPortal] = useState("emp");
@@ -136,6 +148,7 @@ export default function App() {
   const [bound, setBound] = useState(false);
 
   const [formEmp, setFormEmp] = useState({
+    no: "P001",
     name: "",
     email: "",
     type: "part",
@@ -144,7 +157,9 @@ export default function App() {
     commRate: 600,
     pin: "1234",
   });
-  const [kNo, setKNo] = useState("S001");
+  const [noTouched, setNoTouched] = useState(false);
+
+  const [kNo, setKNo] = useState("F001");
   const [kPin, setKPin] = useState("1234");
   const [kMsg, setKMsg] = useState("");
   const [codeIn, setCodeIn] = useState("");
@@ -172,6 +187,15 @@ export default function App() {
     const id = setInterval(() => setNow(jstNow()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!noTouched) {
+      setFormEmp((prev) => ({
+        ...prev,
+        no: suggestNextNo(prev.type, emps),
+      }));
+    }
+  }, [emps, formEmp.type, noTouched]);
 
   useEffect(() => {
     try {
@@ -209,7 +233,9 @@ export default function App() {
     const base = `artifacts/${APP_ID}/public/data`;
     const unsubEmps = onSnapshot(collection(db, `${base}/employees`), (snap) => {
       setSyncOk(true);
-      setEmps(snap.docs.map((d) => d.data()));
+      const list = snap.docs.map((d) => d.data());
+      list.sort((a, b) => (a.no || "").localeCompare(b.no || ""));
+      setEmps(list);
     });
     const unsubAtts = onSnapshot(collection(db, `${base}/attendance`), (snap) => {
       const list = snap.docs.map((d) => d.data());
@@ -279,7 +305,7 @@ export default function App() {
     const m = now.month;
     const dEmps = [
       {
-        no: "S001",
+        no: "F001",
         name: "佐藤 健太",
         email: "",
         type: "full",
@@ -290,7 +316,7 @@ export default function App() {
         active: true,
       },
       {
-        no: "S002",
+        no: "P001",
         name: "林 美咲",
         email: "",
         type: "part",
@@ -304,14 +330,14 @@ export default function App() {
     for (const e of dEmps) await saveDoc("employees", e.no, e);
 
     const dAtts = [
-      { id: `${m}-01-S001`, date: `${m}-01`, month: m, no: "S001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "19:30", status: "正常" },
-      { id: `${m}-02-S002`, date: `${m}-02`, month: m, no: "S002", name: "林 美咲", inTime: "17:00", bStart: "20:00", bEnd: "20:30", outTime: "23:00", status: "正常" },
+      { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "19:30", status: "正常" },
+      { id: `${m}-02-P001`, date: `${m}-02`, month: m, no: "P001", name: "林 美咲", inTime: "17:00", bStart: "20:00", bEnd: "20:30", outTime: "23:00", status: "正常" },
     ];
     for (const a of dAtts) await saveDoc("attendance", a.id, a);
 
     await saveDoc("requests", "R1", {
       id: "R1",
-      no: "S002",
+      no: "P001",
       name: "林 美咲",
       cat: "comp",
       date: `${m}-10`,
@@ -325,12 +351,39 @@ export default function App() {
     setStatusMsg("测试数据已写入云端");
   };
 
+  const handleTypeChange = (newType) => {
+    setFormEmp((prev) => {
+      const next = {
+        ...prev,
+        type: newType,
+        rate: newType === "full" ? 300000 : 1300,
+        commType: newType === "full" ? "monthly" : "daily",
+      };
+      if (!noTouched) {
+        next.no = suggestNextNo(newType, emps);
+      }
+      return next;
+    });
+  };
+
   const addEmp = async (e) => {
     e.preventDefault();
-    if (!isAdmin || !formEmp.name.trim()) return;
-    const no = `S${String(emps.length + 1).padStart(3, "0")}`;
-    await saveDoc("employees", no, {
-      no,
+    if (!isAdmin) return;
+    const cleanNo = (formEmp.no || "").trim().toUpperCase();
+    if (!cleanNo) {
+      setStatusMsg("请填写员工编号");
+      return;
+    }
+    if (!formEmp.name.trim()) {
+      setStatusMsg("请填写员工姓名");
+      return;
+    }
+    if (emps.some((item) => (item.no || "").toUpperCase() === cleanNo)) {
+      setStatusMsg(`工号 ${cleanNo} 已存在，请换一个编号`);
+      return;
+    }
+    await saveDoc("employees", cleanNo, {
+      no: cleanNo,
       name: formEmp.name.trim(),
       email: formEmp.email.trim().toLowerCase(),
       type: formEmp.type,
@@ -340,8 +393,14 @@ export default function App() {
       pin: formEmp.pin || "1234",
       active: true,
     });
-    setFormEmp({ ...formEmp, name: "", email: "" });
-    setStatusMsg(`已新增员工 ${no}`);
+    setNoTouched(false);
+    setFormEmp((prev) => ({
+      ...prev,
+      no: suggestNextNo(prev.type, [...emps, { no: cleanNo }]),
+      name: "",
+      email: "",
+    }));
+    setStatusMsg(`已新增员工 ${cleanNo}`);
   };
 
   const doClock = async (field, label) => {
@@ -349,7 +408,7 @@ export default function App() {
     const emp = emps.find(
       (x) =>
         x.active &&
-        x.no.toUpperCase() === kNo.trim().toUpperCase() &&
+        (x.no || "").toUpperCase() === kNo.trim().toUpperCase() &&
         x.pin === kPin.trim()
     );
     if (!emp) return setKMsg("工号或 PIN 错误");
@@ -645,8 +704,17 @@ export default function App() {
               <div className="space-y-4">
                 <form
                   onSubmit={addEmp}
-                  className="bg-white p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-7 gap-2"
+                  className="bg-white p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-8 gap-2"
                 >
+                  <input
+                    placeholder="员工编号"
+                    value={formEmp.no}
+                    onChange={(e) => {
+                      setNoTouched(true);
+                      setFormEmp({ ...formEmp, no: e.target.value.toUpperCase() });
+                    }}
+                    className="border rounded px-2 py-1.5 font-mono"
+                  />
                   <input
                     placeholder="姓名"
                     value={formEmp.name}
@@ -662,7 +730,7 @@ export default function App() {
                   />
                   <select
                     value={formEmp.type}
-                    onChange={(e) => setFormEmp({ ...formEmp, type: e.target.value })}
+                    onChange={(e) => handleTypeChange(e.target.value)}
                     className="border rounded px-2 py-1.5 bg-white"
                   >
                     <option value="part">パート(时薪)</option>
@@ -693,6 +761,7 @@ export default function App() {
                     {t.addEmp}
                   </button>
                 </form>
+
                 <div className="bg-white rounded-xl border divide-y">
                   {emps.map((e) => (
                     <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
@@ -968,7 +1037,7 @@ export default function App() {
             ) : (
               <div className="space-y-2.5">
                 <input
-                  placeholder="工号 (如 S001)"
+                  placeholder="工号 (如 F001 / P001)"
                   value={kNo}
                   onChange={(e) => setKNo(e.target.value)}
                   className="w-full border rounded px-3 py-2 font-mono"
@@ -978,40 +1047,4 @@ export default function App() {
                   placeholder="PIN (如 1234)"
                   value={kPin}
                   onChange={(e) => setKPin(e.target.value)}
-                  className="w-full border rounded px-3 py-2 font-mono"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => doClock("inTime", t.clockIn)}
-                    className="py-2.5 bg-emerald-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.clockIn}
-                  </button>
-                  <button
-                    onClick={() => doClock("bStart", t.breakStart)}
-                    className="py-2.5 bg-amber-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.breakStart}
-                  </button>
-                  <button
-                    onClick={() => doClock("bEnd", t.breakEnd)}
-                    className="py-2.5 bg-sky-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.breakEnd}
-                  </button>
-                  <button
-                    onClick={() => doClock("outTime", t.clockOut)}
-                    className="py-2.5 bg-blue-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.clockOut}
-                  </button>
-                </div>
-                {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded text-xs">{kMsg}</div>}
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
+                  className="w-full border rounded px-3 py-
