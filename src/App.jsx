@@ -47,6 +47,61 @@ const T = {
     breakStart: "开始休息",
     breakEnd: "结束休息",
     clockOut: "下班打卡",
+    reqFormTitle: "提交补卡 / 请假 / 调休 / 调薪申请",
+    reqTypeLabel: "申请类型",
+    offDateLabel: "休息日期",
+    makeupDateLabel: "补班日期",
+    fixDateLabel: "补卡日期",
+    rateDateLabel: "生效日期",
+    startTimeLabel: "开始时间",
+    endTimeLabel: "结束时间",
+    newRateLabel: "新时薪 (円)",
+    reasonPlaceholder: "申请原因",
+    submitReq: "提交申请",
+    reqSubmitted: "申请已提交，等待管理员审批",
+    approve: "批准",
+    reject: "驳回",
+    mySlips: "我的工资单",
+    noSlips: "暂无已发布的个人工资单",
+    confirmSlip: "确认工资单",
+    confirmed: "已确认",
+    myRecords: "我的考勤与申请记录",
+    reqPrefix: "申请",
+    statusLabel: "状态",
+    periodLabel: "时段",
+    offDayShort: "休息日",
+    makeupDayShort: "补班日",
+    newRateShort: "新时薪",
+    reasonShort: "原因",
+    fullTime: "正社員",
+    partTime: "パート",
+    active: "在职",
+    inactive: "已离职",
+    unboundEmail: "未绑定邮箱",
+    trafficShort: "交通",
+    workShort: "出",
+    offShort: "退",
+    actualWork: "实工",
+    overtime: "加班",
+    nightWork: "深夜",
+    cats: {
+      fix: "补卡修改",
+      comp: "调休（休息+补班）",
+      paid: "有薪休假",
+      rate: "时薪变更申请",
+    },
+    statuses: {
+      pending: "待审批",
+      approved: "已批准",
+      rejected: "已驳回",
+    },
+    attStatus: {
+      正常: "正常",
+      补卡已批: "补卡已批",
+      "调休(不扣薪)": "调休(不扣薪)",
+      调休补班: "调休补班",
+      有薪休假: "有薪休假",
+    },
   },
   ja: {
     title: "勤怠・給与管理システム",
@@ -65,6 +120,61 @@ const T = {
     breakStart: "休憩開始",
     breakEnd: "休憩終了",
     clockOut: "退勤",
+    reqFormTitle: "打刻修正 / 休暇 / 振替休日 / 時給変更申請",
+    reqTypeLabel: "申請種別",
+    offDateLabel: "休日（休む日）",
+    makeupDateLabel: "振替出勤日（出勤する日）",
+    fixDateLabel: "対象日",
+    rateDateLabel: "適用日",
+    startTimeLabel: "開始時刻",
+    endTimeLabel: "終了時刻",
+    newRateLabel: "新時給 (円)",
+    reasonPlaceholder: "申請理由",
+    submitReq: "申請を送信",
+    reqSubmitted: "申請を送信しました。承認をお待ちください",
+    approve: "承認",
+    reject: "却下",
+    mySlips: "給与明細",
+    noSlips: "公開済みの給与明細はありません",
+    confirmSlip: "明細を確認する",
+    confirmed: "確認済",
+    myRecords: "自分の勤怠・申請履歴",
+    reqPrefix: "申請",
+    statusLabel: "状態",
+    periodLabel: "時間帯",
+    offDayShort: "休日",
+    makeupDayShort: "振替出勤日",
+    newRateShort: "新時給",
+    reasonShort: "理由",
+    fullTime: "正社員",
+    partTime: "パート",
+    active: "在籍",
+    inactive: "退職",
+    unboundEmail: "メール未設定",
+    trafficShort: "交通費",
+    workShort: "出",
+    offShort: "退",
+    actualWork: "実働",
+    overtime: "残業",
+    nightWork: "深夜",
+    cats: {
+      fix: "打刻修正",
+      comp: "振替休日（休日・振替日）",
+      paid: "有給休暇",
+      rate: "時給変更申請",
+    },
+    statuses: {
+      pending: "承認待ち",
+      approved: "承認済",
+      rejected: "却下",
+    },
+    attStatus: {
+      正常: "通常",
+      补卡已批: "打刻修正済",
+      "调休(不扣薪)": "振替休日",
+      调休补班: "振替出勤",
+      有薪休假: "有給休暇",
+    },
   },
 };
 
@@ -124,6 +234,33 @@ function suggestNextNo(type, existingEmps) {
   return `${prefix}${String(nextNum).padStart(3, "0")}`;
 }
 
+function formatReqSummaryDate(r, t) {
+  if (r.cat === "comp") {
+    const offD = r.offDate || r.date || "-";
+    const makeD = r.makeupDate || "-";
+    return `${t.offDayShort}: ${offD} / ${t.makeupDayShort}: ${makeD}`;
+  }
+  return r.date || "-";
+}
+
+function formatReqDetail(r, t) {
+  const parts = [];
+  if (r.cat === "fix" && (r.inTime || r.outTime)) {
+    parts.push(`${t.periodLabel}: ${r.inTime || "-"} ~ ${r.outTime || "-"}`);
+  }
+  if (r.cat === "comp") {
+    parts.push(`${t.offDayShort}: ${r.offDate || r.date || "-"}`);
+    parts.push(`${t.makeupDayShort}: ${r.makeupDate || "-"}`);
+  }
+  if (r.cat === "rate" && r.newRate) {
+    parts.push(`${t.newRateShort}: ¥${r.newRate}`);
+  }
+  if (r.reason) {
+    parts.push(`${t.reasonShort}: ${r.reason}`);
+  }
+  return parts.join(" · ");
+}
+
 export default function App() {
   const [lang, setLang] = useState("zh");
   const [portal, setPortal] = useState("emp");
@@ -166,6 +303,8 @@ export default function App() {
   const [reqForm, setReqForm] = useState({
     cat: "fix",
     date: jstNow().date,
+    offDate: jstNow().date,
+    makeupDate: jstNow().date,
     inTime: "09:00",
     outTime: "18:00",
     newRate: 1350,
@@ -243,7 +382,9 @@ export default function App() {
       setAtts(list);
     });
     const unsubReqs = onSnapshot(collection(db, `${base}/requests`), (snap) => {
-      setReqs(snap.docs.map((d) => d.data()));
+      const list = snap.docs.map((d) => d.data());
+      list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
+      setReqs(list);
     });
     const unsubSlips = onSnapshot(collection(db, `${base}/payslips`), (snap) => {
       setSlips(snap.docs.map((d) => d.data()));
@@ -341,10 +482,12 @@ export default function App() {
       name: "林 美咲",
       cat: "comp",
       date: `${m}-10`,
+      offDate: `${m}-10`,
+      makeupDate: `${m}-12`,
       inTime: "",
       outTime: "",
       newRate: 0,
-      reason: "调休申请（不扣薪）",
+      reason: "调休申请",
       status: "pending",
     });
     await saveDoc("config", "device", { code: devCode });
@@ -433,15 +576,18 @@ export default function App() {
   const submitReq = async (e) => {
     e.preventDefault();
     if (!myEmp) return;
+    const targetDate = reqForm.cat === "comp" ? reqForm.offDate : reqForm.date;
     const id = `R${Date.now()}`;
     await saveDoc("requests", id, {
       id,
       no: myEmp.no,
       name: myEmp.name,
       ...reqForm,
+      date: targetDate,
       status: "pending",
     });
     setReqForm({ ...reqForm, reason: "" });
+    setStatusMsg(t.reqSubmitted);
   };
 
   const reviewReq = async (r, ok) => {
@@ -462,7 +608,39 @@ export default function App() {
         outTime: r.outTime,
         status: "补卡已批",
       });
-    } else if (r.cat === "comp" || r.cat === "paid") {
+    } else if (r.cat === "comp") {
+      const offD = r.offDate || r.date;
+      if (offD) {
+        const offId = `${offD}-${r.no}`;
+        await saveDoc("attendance", offId, {
+          id: offId,
+          date: offD,
+          month: offD.slice(0, 7),
+          no: r.no,
+          name: r.name,
+          inTime: "",
+          bStart: "",
+          bEnd: "",
+          outTime: "",
+          status: "调休(不扣薪)",
+        });
+      }
+      if (r.makeupDate) {
+        const makeId = `${r.makeupDate}-${r.no}`;
+        await saveDoc("attendance", makeId, {
+          id: makeId,
+          date: r.makeupDate,
+          month: r.makeupDate.slice(0, 7),
+          no: r.no,
+          name: r.name,
+          inTime: r.inTime || "09:00",
+          bStart: "",
+          bEnd: "",
+          outTime: r.outTime || "18:00",
+          status: "调休补班",
+        });
+      }
+    } else if (r.cat === "paid") {
       const id = `${r.date}-${r.no}`;
       await saveDoc("attendance", id, {
         id,
@@ -470,11 +648,11 @@ export default function App() {
         month: r.date.slice(0, 7),
         no: r.no,
         name: r.name,
-        inTime: r.cat === "paid" ? "09:00" : "",
+        inTime: "09:00",
         bStart: "",
         bEnd: "",
-        outTime: r.cat === "paid" ? "18:00" : "",
-        status: r.cat === "comp" ? "调休(不扣薪)" : "有薪休假",
+        outTime: "18:00",
+        status: "有薪休假",
       });
     } else if (r.cat === "rate") {
       await saveDoc("employees", r.no, { rate: +r.newRate });
@@ -486,7 +664,7 @@ export default function App() {
     const m = now.month;
     for (const e of emps) {
       const myAtt = atts.filter(
-        (a) => a.no === e.no && a.month === m && !(a.status || "").includes("调休")
+        (a) => a.no === e.no && a.month === m && !(a.status || "").includes("调休(不扣薪)")
       );
       let wh = 0,
         oth = 0,
@@ -766,15 +944,15 @@ export default function App() {
                   {emps.map((e) => (
                     <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
                       <span>
-                        <strong>{e.no}</strong> {e.name} ({e.type === "full" ? "正社員" : "パート"}) ·{" "}
-                        {e.email || "未绑定邮箱"} · ¥{Number(e.rate || 0).toLocaleString()} · 交通¥
+                        <strong>{e.no}</strong> {e.name} ({e.type === "full" ? t.fullTime : t.partTime}) ·{" "}
+                        {e.email || t.unboundEmail} · ¥{Number(e.rate || 0).toLocaleString()} · {t.trafficShort}¥
                         {e.commRate} · PIN:{e.pin}
                       </span>
                       <button
                         onClick={() => saveDoc("employees", e.no, { active: !e.active })}
                         className="text-xs px-2 py-1 border rounded"
                       >
-                        {e.active ? "在职" : "已离职"}
+                        {e.active ? t.active : t.inactive}
                       </button>
                     </div>
                   ))}
@@ -789,11 +967,11 @@ export default function App() {
                   return (
                     <div key={a.id} className="p-3 flex flex-wrap justify-between gap-2">
                       <span>
-                        {a.date} · <strong>{a.no} {a.name}</strong> ({a.status})
+                        {a.date} · <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})
                       </span>
                       <span className="font-mono text-xs">
-                        出:{a.inTime || "-"} 休:{a.bStart || "-"}-{a.bEnd || "-"} 退:{a.outTime || "-"}{" "}
-                        | 实工:{c.work}h 加班:{c.ot}h 深夜:{c.night}h
+                        {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"}{" "}
+                        | {t.actualWork}:{c.work}h {t.overtime}:{c.ot}h {t.nightWork}:{c.night}h
                       </span>
                     </div>
                   );
@@ -803,31 +981,41 @@ export default function App() {
 
             {tab === "reqTab" && (
               <div className="bg-white rounded-xl border divide-y">
-                {reqs.map((r) => (
-                  <div key={r.id} className="p-3 flex justify-between items-center gap-2">
-                    <div>
-                      <strong>{r.no} {r.name}</strong> [{r.cat}] {r.date} · {r.reason}
-                    </div>
-                    {r.status === "pending" ? (
-                      <div className="flex gap-1.5">
-                        <button
-                          onClick={() => reviewReq(r, true)}
-                          className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs"
-                        >
-                          批准
-                        </button>
-                        <button
-                          onClick={() => reviewReq(r, false)}
-                          className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs"
-                        >
-                          驳回
-                        </button>
+                {reqs.map((r) => {
+                  const detail = formatReqDetail(r, t);
+                  return (
+                    <div key={r.id} className="p-3 flex justify-between items-center gap-2">
+                      <div className="space-y-0.5">
+                        <div>
+                          <strong>{r.no} {r.name}</strong> · [{t.cats[r.cat] || r.cat}] {formatReqSummaryDate(r, t)}
+                        </div>
+                        {detail && (
+                          <div className="text-xs text-slate-600 font-mono">{detail}</div>
+                        )}
                       </div>
-                    ) : (
-                      <span className="text-xs text-slate-500">{r.status}</span>
-                    )}
-                  </div>
-                ))}
+                      {r.status === "pending" ? (
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            onClick={() => reviewReq(r, true)}
+                            className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs"
+                          >
+                            {t.approve}
+                          </button>
+                          <button
+                            onClick={() => reviewReq(r, false)}
+                            className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs"
+                          >
+                            {t.reject}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500 shrink-0">
+                          {t.statuses[r.status] || r.status}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -851,7 +1039,7 @@ export default function App() {
                       </div>
                       <div className="flex items-center gap-2 text-xs">
                         <span>
-                          {s.conf ? `已确认(${s.confAt})` : s.pub ? "已发布/待确认" : "未发布"}
+                          {s.conf ? `${t.confirmed}(${s.confAt})` : s.pub ? "已发布/待确认" : "未发布"}
                         </span>
                         <button
                           onClick={() => saveDoc("payslips", s.id, { pub: true, conf: false })}
@@ -910,67 +1098,111 @@ export default function App() {
                     {myEmp.no} {myEmp.name}
                   </div>
                   <div className="text-xs text-slate-500">
-                    绑定邮箱：{myEmp.email} · {myEmp.type === "full" ? "正社員" : "パート"}
+                    绑定邮箱：{myEmp.email} · {myEmp.type === "full" ? t.fullTime : t.partTime}
                   </div>
                 </div>
 
                 <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
-                  <div className="font-bold">提交补卡 / 请假 / 调休 / 调薪申请</div>
-                  <select
-                    value={reqForm.cat}
-                    onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })}
-                    className="w-full border rounded px-2.5 py-1.5 bg-white"
-                  >
-                    <option value="fix">补卡修改</option>
-                    <option value="comp">调休（不扣薪）</option>
-                    <option value="paid">有薪休假</option>
-                    <option value="rate">时薪变更申请</option>
-                  </select>
-                  <input
-                    type="date"
-                    value={reqForm.date}
-                    onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })}
-                    className="w-full border rounded px-2.5 py-1.5"
-                  />
-                  {reqForm.cat === "fix" && (
-                    <div className="grid grid-cols-2 gap-2">
+                  <div className="font-bold">{t.reqFormTitle}</div>
+                  <div className="space-y-1">
+                    <div className="text-xs text-slate-500">{t.reqTypeLabel}</div>
+                    <select
+                      value={reqForm.cat}
+                      onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })}
+                      className="w-full border rounded px-2.5 py-1.5 bg-white"
+                    >
+                      <option value="fix">{t.cats.fix}</option>
+                      <option value="comp">{t.cats.comp}</option>
+                      <option value="paid">{t.cats.paid}</option>
+                      <option value="rate">{t.cats.rate}</option>
+                    </select>
+                  </div>
+
+                  {reqForm.cat === "comp" ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.offDateLabel}</div>
+                        <input
+                          type="date"
+                          value={reqForm.offDate}
+                          onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })}
+                          className="w-full border rounded px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.makeupDateLabel}</div>
+                        <input
+                          type="date"
+                          value={reqForm.makeupDate}
+                          onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })}
+                          className="w-full border rounded px-2.5 py-1.5"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">
+                        {reqForm.cat === "fix" ? t.fixDateLabel : t.rateDateLabel}
+                      </div>
                       <input
-                        type="time"
-                        value={reqForm.inTime}
-                        onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })}
-                        className="border rounded px-2 py-1.5"
-                      />
-                      <input
-                        type="time"
-                        value={reqForm.outTime}
-                        onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })}
-                        className="border rounded px-2 py-1.5"
+                        type="date"
+                        value={reqForm.date}
+                        onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })}
+                        className="w-full border rounded px-2.5 py-1.5"
                       />
                     </div>
                   )}
-                  {reqForm.cat === "rate" && (
-                    <input
-                      type="number"
-                      value={reqForm.newRate}
-                      onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })}
-                      className="w-full border rounded px-2.5 py-1.5"
-                    />
+
+                  {reqForm.cat === "fix" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.startTimeLabel}</div>
+                        <input
+                          type="time"
+                          value={reqForm.inTime}
+                          onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })}
+                          className="w-full border rounded px-2 py-1.5"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.endTimeLabel}</div>
+                        <input
+                          type="time"
+                          value={reqForm.outTime}
+                          onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })}
+                          className="w-full border rounded px-2 py-1.5"
+                        />
+                      </div>
+                    </div>
                   )}
+
+                  {reqForm.cat === "rate" && (
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">{t.newRateLabel}</div>
+                      <input
+                        type="number"
+                        value={reqForm.newRate}
+                        onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })}
+                        className="w-full border rounded px-2.5 py-1.5"
+                      />
+                    </div>
+                  )}
+
                   <input
-                    placeholder="申请原因"
+                    placeholder={t.reasonPlaceholder}
                     value={reqForm.reason}
                     onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })}
                     className="w-full border rounded px-2.5 py-1.5"
                   />
                   <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-lg">
-                    提交申请
+                    {t.submitReq}
                   </button>
                 </form>
 
                 <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">我的工资单</div>
+                  <div className="font-bold">{t.mySlips}</div>
                   {mySlips.length === 0 ? (
-                    <div className="text-xs text-slate-400">暂无已发布的个人工资单</div>
+                    <div className="text-xs text-slate-400">{t.noSlips}</div>
                   ) : (
                     mySlips.map((s) => (
                       <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
@@ -981,16 +1213,16 @@ export default function App() {
                           <span>¥{Number(s.total || 0).toLocaleString()}</span>
                         </div>
                         <div className="text-xs text-slate-600">
-                          基本¥{s.base} · 加班深夜¥{s.extra} · 交通¥{s.comm}
+                          基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}
                         </div>
                         {s.conf ? (
-                          <div className="text-xs text-emerald-700">✓ 已确认 ({s.confAt})</div>
+                          <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div>
                         ) : (
                           <button
                             onClick={() => saveDoc("payslips", s.id, { conf: true, confAt: now.full })}
                             className="w-full py-1.5 bg-emerald-600 text-white rounded text-xs"
                           >
-                            确认工资单
+                            {t.confirmSlip}
                           </button>
                         )}
                       </div>
@@ -999,17 +1231,23 @@ export default function App() {
                 </div>
 
                 <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">我的考勤与申请记录</div>
+                  <div className="font-bold">{t.myRecords}</div>
                   {myAtts.map((a) => (
                     <div key={a.id} className="text-xs font-mono border-b pb-1.5">
-                      {a.date} · 出:{a.inTime || "-"} 退:{a.outTime || "-"} ({a.status})
+                      {a.date} · {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"} ({t.attStatus[a.status] || a.status})
                     </div>
                   ))}
-                  {myReqs.map((r) => (
-                    <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5">
-                      申请 [{r.cat}] {r.date} · 状态：{r.status}
-                    </div>
-                  ))}
+                  {myReqs.map((r) => {
+                    const detail = formatReqDetail(r, t);
+                    return (
+                      <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5 space-y-0.5">
+                        <div>
+                          {t.reqPrefix} [{t.cats[r.cat] || r.cat}] {formatReqSummaryDate(r, t)} · {t.statusLabel}：{t.statuses[r.status] || r.status}
+                        </div>
+                        {detail && <div className="font-mono text-slate-500">{detail}</div>}
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
