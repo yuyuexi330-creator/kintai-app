@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { initializeApp, getApps } from "firebase/app";
 import {
   getAuth,
@@ -67,14 +67,15 @@ const T = {
     newRateLabel: "新时薪 (円)",
     reasonPlaceholder: "申请原因",
     submitReq: "提交申请",
-    reqSubmitted: "申请已提交，等待管理员审批",
+    submitting: "处理中...",
+    reqSubmitted: "✓ 申请已提交，请勿重复点击",
     approve: "批准",
     reject: "驳回",
     mySlips: "我的工资单",
     noSlips: "暂无已发布的个人工资单",
     confirmSlip: "确认工资单",
     confirmed: "已确认",
-    myRecords: "我的考勤与申请记录",
+    myRecords: "我的逐日考勤与工资明细",
     reqPrefix: "申请",
     statusLabel: "状态",
     periodLabel: "时段",
@@ -103,7 +104,7 @@ const T = {
     removeDayBtn: "取消该日出勤",
     shiftNotePlaceholder: "排班备注（如：考试周需请假、希望早班等）",
     submitShift: "提交本月排班日程",
-    shiftSubmitted: "排班日程已提交（仅作日程参考）",
+    shiftSubmitted: "✓ 排班日程已提交",
     shiftConfirm: "确认日程",
     shiftReturn: "退回修改",
     noShifts: "暂无排班日程记录",
@@ -116,14 +117,14 @@ const T = {
     commRoutePlaceholder: "乘车区间/说明（如：川口〜新宿 定期券）",
     commFileLabel: "上传截图或 PDF 文件",
     submitComm: "提交交通费凭证",
-    commSubmitted: "交通费凭证已上传，等待管理员审核",
-    viewReceipt: "查看凭证 (图/PDF)",
+    commSubmitted: "✓ 交通费凭证已上传",
+    viewReceipt: "预览凭证",
     noCommList: "暂无交通费凭证记录",
     deadlineTitle: "每月截止日期设置",
     payDeadlineDay: "工资确认截止日（每月几号）",
     shiftDeadlineDay: "排班提交截止日（每月几号）",
     saveDeadlines: "保存截止日期",
-    deadlinesSaved: "截止日期已更新",
+    deadlinesSaved: "✓ 截止日期已更新",
     payDeadlineHint: "工资确认截止日",
     shiftDeadlineHint: "排班提交截止日",
     overdueBadge: "已过截止日",
@@ -132,9 +133,11 @@ const T = {
     groups: { all: "全员", full: "正社員", part: "パート", custom: "指定员工" },
     noticeMsgPlaceholder: "输入通知内容（如：请于25日前确认本月工资单）",
     sendNoticeBtn: "发送通知",
-    noticeSent: "通知已发送",
+    noticeSent: "✓ 通知已发送",
     myNoticesTitle: "系统通知",
     markReadBtn: "知道了",
+    summaryHours: "本月工时",
+    summaryPay: "本月预计/实算收入",
     cats: { fix: "补卡修改", comp: "调休（休息+补班）", paid: "有薪休假", rate: "时薪变更申请" },
     statuses: { pending: "待审批", approved: "已批准", rejected: "已驳回" },
     shiftStatuses: { pending: "待确认", confirmed: "日程已确认", returned: "已退回" },
@@ -171,14 +174,15 @@ const T = {
     newRateLabel: "新時給 (円)",
     reasonPlaceholder: "申請理由",
     submitReq: "申請を送信",
-    reqSubmitted: "申請を送信しました。承認をお待ちください",
+    submitting: "送信中...",
+    reqSubmitted: "✓ 申請を送信しました。連打しないでください",
     approve: "承認",
     reject: "却下",
     mySlips: "給与明細",
     noSlips: "公開済みの給与明細はありません",
     confirmSlip: "明細を確認する",
     confirmed: "確認済",
-    myRecords: "自分の勤怠・申請履歴",
+    myRecords: "日別勤怠・給与明細",
     reqPrefix: "申請",
     statusLabel: "状態",
     periodLabel: "時間帯",
@@ -207,7 +211,7 @@ const T = {
     removeDayBtn: "この日の出勤を解除",
     shiftNotePlaceholder: "備考（例：試験期間休み希望、早番希望など）",
     submitShift: "シフト日程を送信",
-    shiftSubmitted: "シフト日程を送信しました（日程参考用）",
+    shiftSubmitted: "✓ シフト日程を送信しました",
     shiftConfirm: "日程確定",
     shiftReturn: "差戻し",
     noShifts: "シフト日程の提出はまだありません",
@@ -220,14 +224,14 @@ const T = {
     commRoutePlaceholder: "区間・備考（例：川口〜新宿 定期代）",
     commFileLabel: "スクリーンショットまたはPDFを選択",
     submitComm: "交通費証憑を送信",
-    commSubmitted: "交通費証憑を送信しました",
-    viewReceipt: "証憑を見る (画像/PDF)",
+    commSubmitted: "✓ 交通費証憑を送信しました",
+    viewReceipt: "証憑を見る",
     noCommList: "交通費証憑の提出はまだありません",
     deadlineTitle: "毎月の締切日設定",
     payDeadlineDay: "給与確定締切日（毎月何日）",
     shiftDeadlineDay: "シフト提出締切日（毎月何日）",
     saveDeadlines: "締切日を保存",
-    deadlinesSaved: "締切日を更新しました",
+    deadlinesSaved: "✓ 締切日を更新しました",
     payDeadlineHint: "給与確定締切",
     shiftDeadlineHint: "シフト提出締切",
     overdueBadge: "締切超過",
@@ -236,15 +240,19 @@ const T = {
     groups: { all: "全員", full: "正社員", part: "パート", custom: "指定社員" },
     noticeMsgPlaceholder: "お知らせ内容（例：25日までに給与明細を確認してください）",
     sendNoticeBtn: "お知らせを送信",
-    noticeSent: "お知らせを送信しました",
+    noticeSent: "✓ お知らせを送信しました",
     myNoticesTitle: "お知らせ",
     markReadBtn: "確認済にする",
+    summaryHours: "今月工時",
+    summaryPay: "今月収入目安",
     cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", paid: "有給休暇", rate: "時給変更申請" },
     statuses: { pending: "承認待ち", approved: "承認済", rejected: "却下" },
     shiftStatuses: { pending: "確認待ち", confirmed: "日程確定", returned: "差戻し" },
     attStatus: { 正常: "通常", 补卡已批: "打刻修正済", "调休(不扣薪)": "振替休日", 调休补班: "振替出勤", 有薪休假: "有給休暇" },
   },
-};function jstNow() {
+};
+
+function jstNow() {
   const parts = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
@@ -291,6 +299,16 @@ function calcHours(r) {
   return { work: +work.toFixed(2), ot: +Math.max(0, work - 8).toFixed(2), night: +(night / 60).toFixed(2) };
 }
 
+function calcDayPay(att, emp) {
+  if (!emp || (att.status || "").includes("调休(不扣薪)")) return 0;
+  const c = calcHours(att);
+  if (emp.type === "full") return 0;
+  const rate = Number(emp.rate || 0);
+  const unitPay = Math.round(c.work * rate + c.ot * rate * 0.25 + c.night * rate * 0.25);
+  const commPay = emp.commType === "daily" && c.work > 0 ? Number(emp.commRate || 0) : 0;
+  return unitPay + commPay;
+}
+
 function suggestNextNo(type, existingEmps) {
   const prefix = type === "full" ? "F" : "P";
   const nums = existingEmps
@@ -322,6 +340,37 @@ function readFileAsDataUrl(file) {
   });
 }
 
+async function compressImageFile(file) {
+  if (!file.type.startsWith("image/")) {
+    return { dataUrl: await readFileAsDataUrl(file), mimeType: file.type || "application/pdf" };
+  }
+  const src = await readFileAsDataUrl(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxSide = 1200;
+      let { width, height } = img;
+      if (width > maxSide || height > maxSide) {
+        if (width >= height) {
+          height = Math.round((height * maxSide) / width);
+          width = maxSide;
+        } else {
+          width = Math.round((width * maxSide) / height);
+          height = maxSide;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.75), mimeType: "image/jpeg" });
+    };
+    img.onerror = () => resolve({ dataUrl: src, mimeType: file.type });
+    img.src = src;
+  });
+}
+
 export default function App() {
   const [lang, setLang] = useState("zh");
   const [portal, setPortal] = useState("emp");
@@ -332,7 +381,33 @@ export default function App() {
   const [storage, setStorage] = useState(null);
   const [user, setUser] = useState(null);
   const [syncOk, setSyncOk] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("");
+
+  // 醒目反馈提示与防连点状态
+  const [banner, setBanner] = useState(null); // { type: "ok" | "err", text: string }
+  const [busyKey, setBusyKey] = useState("");
+  const lockRef = useRef(false);
+  const bannerTimerRef = useRef(null);
+
+  const notify = (text, type = "ok") => {
+    setBanner({ text, type });
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => setBanner(null), 4000);
+  };
+
+  const runAction = async (key, fn) => {
+    if (lockRef.current) return;
+    lockRef.current = true;
+    setBusyKey(key);
+    try {
+      await fn();
+    } catch (err) {
+      notify(err?.message || "操作失败，请重试", "err");
+    } finally {
+      setBusyKey("");
+      lockRef.current = false;
+    }
+  };
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isRegister, setIsRegister] = useState(false);
@@ -353,6 +428,8 @@ export default function App() {
   const [noticeText, setNoticeText] = useState("");
   const [formEmp, setFormEmp] = useState({ no: "P001", name: "", email: "", type: "part", rate: 1300, commType: "daily", commRate: 600, pin: "1234" });
   const [noTouched, setNoTouched] = useState(false);
+  const [bindNo, setBindNo] = useState("");
+  const [bindPin, setBindPin] = useState("");
   const [kNo, setKNo] = useState("F001");
   const [kPin, setKPin] = useState("1234");
   const [kMsg, setKMsg] = useState("");
@@ -367,11 +444,15 @@ export default function App() {
   const [shiftNote, setShiftNote] = useState("");
   const [commForm, setCommForm] = useState({ month: jstNow().month, amount: 6000, route: "" });
   const [commFile, setCommFile] = useState(null);
-  const [uploadingComm, setUploadingComm] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   const t = T[lang];
   const isAdmin = Boolean(user?.email && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes(user.email.toLowerCase()));
-  const myEmp = emps.find((e) => (user?.email && e.email && e.email.toLowerCase() === user.email.toLowerCase()) || (user?.uid && e.authUid === user.uid));
+  const myEmp = emps.find(
+    (e) =>
+      (user?.email && e.email && e.email.trim().toLowerCase() === user.email.trim().toLowerCase()) ||
+      (user?.uid && e.authUid === user.uid)
+  );
 
   useEffect(() => { const id = setInterval(() => setNow(jstNow()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (!noTouched) setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, emps) })); }, [emps, formEmp.type, noTouched]);
@@ -429,20 +510,36 @@ export default function App() {
 
   const saveDoc = async (col, id, data) => { if (db) await setDoc(doc(db, `artifacts/${APP_ID}/public/data/${col}`, id), data, { merge: true }); };
 
+  const handleBindSelf = async (e) => {
+    e.preventDefault();
+    if (!user?.email) return;
+    await runAction("bindSelf", async () => {
+      const target = emps.find((x) => (x.no || "").toUpperCase() === bindNo.trim().toUpperCase() && x.pin === bindPin.trim());
+      if (!target) {
+        notify("工号或 PIN 不匹配，请确认后重试", "err");
+        return;
+      }
+      await saveDoc("employees", target.no, { email: user.email.trim().toLowerCase(), authUid: user.uid });
+      notify(`✓ 已绑定 ${target.no} ${target.name}`);
+    });
+  };
+
   const initDemo = async () => {
     if (!isAdmin) return;
-    const m = now.month;
-    for (const e of [
-      { no: "F001", name: "佐藤 健太", email: "", type: "full", rate: 320000, commType: "monthly", commRate: 15000, pin: "1234", active: true },
-      { no: "P001", name: "林 美咲", email: "", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
-    ]) await saveDoc("employees", e.no, e);
-    for (const a of [
-      { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "19:30", status: "正常" },
-      { id: `${m}-02-P001`, date: `${m}-02`, month: m, no: "P001", name: "林 美咲", inTime: "17:00", bStart: "20:00", bEnd: "20:30", outTime: "23:00", status: "正常" },
-    ]) await saveDoc("attendance", a.id, a);
-    await saveDoc("config", "device", { code: devCode });
-    await saveDoc("config", "deadlines", { payDeadlineDay, shiftDeadlineDay });
-    setStatusMsg("测试数据已写入云端");
+    await runAction("demo", async () => {
+      const m = now.month;
+      for (const e of [
+        { no: "F001", name: "佐藤 健太", email: "", type: "full", rate: 320000, commType: "monthly", commRate: 15000, pin: "1234", active: true },
+        { no: "P001", name: "林 美咲", email: "", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
+      ]) await saveDoc("employees", e.no, e);
+      for (const a of [
+        { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "19:30", status: "正常" },
+        { id: `${m}-02-P001`, date: `${m}-02`, month: m, no: "P001", name: "林 美咲", inTime: "17:00", bStart: "20:00", bEnd: "20:30", outTime: "23:00", status: "正常" },
+      ]) await saveDoc("attendance", a.id, a);
+      await saveDoc("config", "device", { code: devCode });
+      await saveDoc("config", "deadlines", { payDeadlineDay, shiftDeadlineDay });
+      notify("✓ 测试数据已写入云端");
+    });
   };
 
   const handleTypeChange = (newType) => {
@@ -456,50 +553,70 @@ export default function App() {
   const addEmp = async (e) => {
     e.preventDefault();
     if (!isAdmin) return;
-    const cleanNo = (formEmp.no || "").trim().toUpperCase();
-    if (!cleanNo || !formEmp.name.trim()) return setStatusMsg("请填写员工编号和姓名");
-    if (emps.some((item) => (item.no || "").toUpperCase() === cleanNo)) return setStatusMsg(`工号 ${cleanNo} 已存在`);
-    await saveDoc("employees", cleanNo, {
-      no: cleanNo, name: formEmp.name.trim(), email: formEmp.email.trim().toLowerCase(),
-      type: formEmp.type, rate: +formEmp.rate, commType: formEmp.commType,
-      commRate: +formEmp.commRate, pin: formEmp.pin || "1234", active: true,
+    await runAction("addEmp", async () => {
+      const cleanNo = (formEmp.no || "").trim().toUpperCase();
+      if (!cleanNo || !formEmp.name.trim()) return notify("请填写员工编号和姓名", "err");
+      if (emps.some((item) => (item.no || "").toUpperCase() === cleanNo)) return notify(`工号 ${cleanNo} 已存在`, "err");
+      await saveDoc("employees", cleanNo, {
+        no: cleanNo, name: formEmp.name.trim(), email: formEmp.email.trim().toLowerCase(),
+        type: formEmp.type, rate: +formEmp.rate, commType: formEmp.commType,
+        commRate: +formEmp.commRate, pin: formEmp.pin || "1234", active: true,
+      });
+      setNoTouched(false);
+      setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, [...emps, { no: cleanNo }]), name: "", email: "" }));
+      notify(`✓ 已新增员工 ${cleanNo}`);
     });
-    setNoTouched(false);
-    setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, [...emps, { no: cleanNo }]), name: "", email: "" }));
-    setStatusMsg(`已新增员工 ${cleanNo}`);
   };
 
   const saveDeadlines = async (e) => {
     e.preventDefault();
     if (!isAdmin) return;
-    const pDay = Math.min(31, Math.max(1, Number(payDeadlineDay) || 25));
-    const sDay = Math.min(31, Math.max(1, Number(shiftDeadlineDay) || 20));
-    setPayDeadlineDay(pDay); setShiftDeadlineDay(sDay);
-    await saveDoc("config", "deadlines", { payDeadlineDay: pDay, shiftDeadlineDay: sDay });
-    setStatusMsg(t.deadlinesSaved);
+    await runAction("saveDeadlines", async () => {
+      const pDay = Math.min(31, Math.max(1, Number(payDeadlineDay) || 25));
+      const sDay = Math.min(31, Math.max(1, Number(shiftDeadlineDay) || 20));
+      setPayDeadlineDay(pDay); setShiftDeadlineDay(sDay);
+      await saveDoc("config", "deadlines", { payDeadlineDay: pDay, shiftDeadlineDay: sDay });
+      notify(t.deadlinesSaved);
+    });
   };
 
   const sendNotice = async (e) => {
     e.preventDefault();
     if (!isAdmin || !noticeText.trim()) return;
-    const id = `N_${Date.now()}`;
-    await saveDoc("notices", id, {
-      id, targetGroup: noticeGroup, targetNos: noticeGroup === "custom" ? selectedNos : [],
-      message: noticeText.trim(), readBy: [], createdAt: now.full,
+    await runAction("sendNotice", async () => {
+      const id = `N_${Date.now()}`;
+      await saveDoc("notices", id, {
+        id, targetGroup: noticeGroup, targetNos: noticeGroup === "custom" ? selectedNos : [],
+        message: noticeText.trim(), readBy: [], createdAt: now.full,
+      });
+      setNoticeText("");
+      notify(t.noticeSent);
     });
-    setNoticeText("");
-    setStatusMsg(t.noticeSent);
   };
 
   const doClock = async (field, label) => {
-    if (!bound) return setKMsg("设备未授权");
-    const emp = emps.find((x) => x.active && (x.no || "").toUpperCase() === kNo.trim().toUpperCase() && x.pin === kPin.trim());
-    if (!emp) return setKMsg("工号或 PIN 错误");
-    const id = `${now.date}-${emp.no}`;
-    const cur = atts.find((a) => a.id === id) || { id, date: now.date, month: now.month, no: emp.no, name: emp.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "正常" };
-    if (cur[field]) return setKMsg(`今日已打过「${label}」(${cur[field]})`);
-    await saveDoc("attendance", id, { ...cur, [field]: now.time });
-    setKMsg(`打卡成功：${emp.name} ${label} ${now.time}`);
+    await runAction(`clock_${field}`, async () => {
+      if (!bound) {
+        setKMsg("设备未授权");
+        return notify("设备未授权", "err");
+      }
+      const emp = emps.find((x) => x.active && (x.no || "").toUpperCase() === kNo.trim().toUpperCase() && x.pin === kPin.trim());
+      if (!emp) {
+        setKMsg("工号或 PIN 错误");
+        return notify("工号或 PIN 错误", "err");
+      }
+      const id = `${now.date}-${emp.no}`;
+      const cur = atts.find((a) => a.id === id) || { id, date: now.date, month: now.month, no: emp.no, name: emp.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "正常" };
+      if (cur[field]) {
+        const msg = `今日已打过「${label}」(${cur[field]})`;
+        setKMsg(msg);
+        return notify(msg, "err");
+      }
+      await saveDoc("attendance", id, { ...cur, [field]: now.time });
+      const okMsg = `✓ 打卡成功：${emp.name} ${label} ${now.time}`;
+      setKMsg(okMsg);
+      notify(okMsg);
+    });
   };
 
   const applyPresetToMonth = () => {
@@ -509,6 +626,7 @@ export default function App() {
     });
     setShiftMap(nextMap);
     setSelectedCalDate(Object.keys(nextMap).sort()[0] || "");
+    notify(`✓ 已填充 ${Object.keys(nextMap).length} 个出勤日`);
   };
 
   const toggleCalendarDay = (dateStr) => {
@@ -526,85 +644,118 @@ export default function App() {
     if (!myEmp) return;
     const dates = Object.keys(shiftMap).sort();
     if (!dates.length) return;
-    const id = `S_${shiftMonth}_${myEmp.no}_${Date.now()}`;
-    await saveDoc("shifts", id, {
-      id, month: shiftMonth, no: myEmp.no, name: myEmp.name,
-      items: dates.map((d) => ({ date: d, inTime: shiftMap[d].inTime, outTime: shiftMap[d].outTime })),
-      note: shiftNote.trim(), status: "pending", createdAt: now.full,
+    await runAction("submitShift", async () => {
+      const id = `S_${shiftMonth}_${myEmp.no}_${Date.now()}`;
+      await saveDoc("shifts", id, {
+        id, month: shiftMonth, no: myEmp.no, name: myEmp.name,
+        items: dates.map((d) => ({ date: d, inTime: shiftMap[d].inTime, outTime: shiftMap[d].outTime })),
+        note: shiftNote.trim(), status: "pending", createdAt: now.full,
+      });
+      setShiftNote("");
+      notify(t.shiftSubmitted);
     });
-    setShiftNote("");
-    setStatusMsg(t.shiftSubmitted);
   };
 
-  const reviewShift = async (sh, ok) => { if (isAdmin) await saveDoc("shifts", sh.id, { status: ok ? "confirmed" : "returned" }); };
+  const reviewShift = async (sh, ok) => {
+    if (!isAdmin) return;
+    await runAction(`revShift_${sh.id}`, async () => {
+      await saveDoc("shifts", sh.id, { status: ok ? "confirmed" : "returned" });
+      notify(ok ? "✓ 已确认排班日程" : "✓ 已退回修改");
+    });
+  };
 
   const submitCommClaim = async (e) => {
     e.preventDefault();
     if (!myEmp || !commFile) return;
-    setUploadingComm(true);
-    try {
+    await runAction("submitComm", async () => {
       const id = `C_${commForm.month}_${myEmp.no}_${Date.now()}`;
       let fileUrl = "";
+      let mimeType = commFile.type || "application/octet-stream";
+      let uploadedToStorage = false;
+
       if (storage) {
         try {
           const sRef = ref(storage, `commute/${myEmp.no}/${id}_${commFile.name}`);
           await uploadBytes(sRef, commFile);
           fileUrl = await getDownloadURL(sRef);
+          uploadedToStorage = true;
         } catch {
-          if (commFile.size <= 700 * 1024) fileUrl = await readFileAsDataUrl(commFile);
-          else throw new Error("文件超过 700KB，请在 Firebase Storage 开启规则");
+          uploadedToStorage = false;
         }
-      } else fileUrl = await readFileAsDataUrl(commFile);
+      }
+
+      if (!uploadedToStorage) {
+        const compressed = await compressImageFile(commFile);
+        fileUrl = compressed.dataUrl;
+        mimeType = compressed.mimeType;
+        if (fileUrl.length > 900000) {
+          throw new Error("文件过大，请在 Firebase Storage 开启读写规则后上传");
+        }
+      }
+
       await saveDoc("commute_claims", id, {
         id, month: commForm.month, no: myEmp.no, name: myEmp.name, amount: +commForm.amount,
-        route: commForm.route.trim(), fileName: commFile.name, fileType: commFile.type || "application/octet-stream",
+        route: commForm.route.trim(), fileName: commFile.name, fileType: mimeType,
         fileUrl, status: "pending", createdAt: now.full,
       });
-      setCommForm({ ...commForm, route: "" }); setCommFile(null); setStatusMsg(t.commSubmitted);
-    } catch (err) { setStatusMsg(err?.message || "上传失败"); } finally { setUploadingComm(false); }
+      setCommForm({ ...commForm, route: "" }); setCommFile(null);
+      notify(t.commSubmitted);
+    });
   };
 
   const submitReq = async (e) => {
     e.preventDefault();
     if (!myEmp) return;
-    const targetDate = reqForm.cat === "comp" ? reqForm.offDate : reqForm.date;
-    await saveDoc("requests", `R${Date.now()}`, { id: `R${Date.now()}`, no: myEmp.no, name: myEmp.name, ...reqForm, date: targetDate, status: "pending" });
-    setReqForm({ ...reqForm, reason: "" });
-    setStatusMsg(t.reqSubmitted);
+    await runAction("submitReq", async () => {
+      const targetDate = reqForm.cat === "comp" ? reqForm.offDate : reqForm.date;
+      const id = `R${Date.now()}`;
+      await saveDoc("requests", id, { id, no: myEmp.no, name: myEmp.name, ...reqForm, date: targetDate, status: "pending" });
+      setReqForm({ ...reqForm, reason: "" });
+      notify(t.reqSubmitted);
+    });
   };
 
   const reviewReq = async (r, ok) => {
     if (!isAdmin) return;
-    await saveDoc("requests", r.id, { status: ok ? "approved" : "rejected" });
-    if (!ok) return;
-    if (r.cat === "fix") {
-      await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime, bStart: "", bEnd: "", outTime: r.outTime, status: "补卡已批" });
-    } else if (r.cat === "comp") {
-      const offD = r.offDate || r.date;
-      if (offD) await saveDoc("attendance", `${offD}-${r.no}`, { id: `${offD}-${r.no}`, date: offD, month: offD.slice(0, 7), no: r.no, name: r.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "调休(不扣薪)" });
-      if (r.makeupDate) await saveDoc("attendance", `${r.makeupDate}-${r.no}`, { id: `${r.makeupDate}-${r.no}`, date: r.makeupDate, month: r.makeupDate.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime || "09:00", bStart: "", bEnd: "", outTime: r.outTime || "18:00", status: "调休补班" });
-    } else if (r.cat === "paid") {
-      await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: "09:00", bStart: "", bEnd: "", outTime: "18:00", status: "有薪休假" });
-    } else if (r.cat === "rate") {
-      await saveDoc("employees", r.no, { rate: +r.newRate });
-    }
+    await runAction(`revReq_${r.id}`, async () => {
+      await saveDoc("requests", r.id, { status: ok ? "approved" : "rejected" });
+      if (!ok) {
+        notify("✓ 已驳回申请");
+        return;
+      }
+      if (r.cat === "fix") {
+        await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime, bStart: "", bEnd: "", outTime: r.outTime, status: "补卡已批" });
+      } else if (r.cat === "comp") {
+        const offD = r.offDate || r.date;
+        if (offD) await saveDoc("attendance", `${offD}-${r.no}`, { id: `${offD}-${r.no}`, date: offD, month: offD.slice(0, 7), no: r.no, name: r.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "调休(不扣薪)" });
+        if (r.makeupDate) await saveDoc("attendance", `${r.makeupDate}-${r.no}`, { id: `${r.makeupDate}-${r.no}`, date: r.makeupDate, month: r.makeupDate.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime || "09:00", bStart: "", bEnd: "", outTime: r.outTime || "18:00", status: "调休补班" });
+      } else if (r.cat === "paid") {
+        await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: "09:00", bStart: "", bEnd: "", outTime: "18:00", status: "有薪休假" });
+      } else if (r.cat === "rate") {
+        await saveDoc("employees", r.no, { rate: +r.newRate });
+      }
+      notify("✓ 已批准并更新记录");
+    });
   };
 
   const calcPayroll = async () => {
     if (!isAdmin) return;
-    const m = now.month;
-    for (const e of emps) {
-      const myAtt = atts.filter((a) => a.no === e.no && a.month === m && !(a.status || "").includes("调休(不扣薪)"));
-      let wh = 0, oth = 0, nh = 0;
-      myAtt.forEach((a) => { const c = calcHours(a); wh += c.work; oth += c.ot; nh += c.night; });
-      const base = e.type === "full" ? e.rate : Math.round(wh * e.rate);
-      const unit = e.type === "full" ? e.rate / 160 : e.rate;
-      const extra = Math.round(oth * unit * 1.25 + nh * unit * 0.25);
-      const comm = e.commType === "monthly" ? e.commRate : myAtt.length * e.commRate;
-      const old = slips.find((s) => s.no === e.no && s.month === m);
-      const id = `${m}-${e.no}`;
-      await saveDoc("payslips", id, { id, month: m, no: e.no, name: e.name, wh: +wh.toFixed(2), base, extra, comm, total: base + extra + comm, ver: old ? old.ver + 1 : 1, pub: old?.pub || false, conf: false, confAt: "" });
-    }
+    await runAction("calcPayroll", async () => {
+      const m = now.month;
+      for (const e of emps) {
+        const myAtt = atts.filter((a) => a.no === e.no && a.month === m && !(a.status || "").includes("调休(不扣薪)"));
+        let wh = 0, oth = 0, nh = 0;
+        myAtt.forEach((a) => { const c = calcHours(a); wh += c.work; oth += c.ot; nh += c.night; });
+        const base = e.type === "full" ? e.rate : Math.round(wh * e.rate);
+        const unit = e.type === "full" ? e.rate / 160 : e.rate;
+        const extra = Math.round(oth * unit * 1.25 + nh * unit * 0.25);
+        const comm = e.commType === "monthly" ? e.commRate : myAtt.length * e.commRate;
+        const old = slips.find((s) => s.no === e.no && s.month === m);
+        const id = `${m}-${e.no}`;
+        await saveDoc("payslips", id, { id, month: m, no: e.no, name: e.name, wh: +wh.toFixed(2), base, extra, comm, total: base + extra + comm, ver: old ? old.ver + 1 : 1, pub: old?.pub || false, conf: false, confAt: "" });
+      }
+      notify(`✓ 已生成/刷新 ${m} 工资单`);
+    });
   };
 
   const exportCsv = () => {
@@ -613,7 +764,12 @@ export default function App() {
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
     a.download = `payroll_${now.month}.csv`;
     a.click();
-  };if (!user) {
+    notify("✓ 工资 CSV 已开始下载");
+  };
+
+  const btnPress = "active:scale-[0.98] transition disabled:opacity-60 disabled:cursor-not-allowed";
+
+  if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-sm text-slate-800">
         <div className="w-full max-w-sm bg-white p-6 rounded-2xl border shadow-sm space-y-4">
@@ -621,14 +777,14 @@ export default function App() {
             <div className="font-bold text-lg text-slate-900">{t.title}</div>
             <div className="text-xs text-slate-500 font-mono">{now.full}</div>
           </div>
-          <button onClick={handleGoogleLogin} className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-800">
+          <button onClick={handleGoogleLogin} className={`w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-800 ${btnPress}`}>
             使用 Google 账号登录
           </button>
           <div className="text-center text-xs text-slate-400">或使用邮箱密码</div>
           <form onSubmit={handleEmailAuth} className="space-y-2.5">
             <input type="email" required placeholder="工作邮箱" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border rounded-xl px-3 py-2" />
             <input type="password" required minLength={6} placeholder="密码（至少6位）" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full border rounded-xl px-3 py-2" />
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700">
+            <button type="submit" className={`w-full py-2.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 ${btnPress}`}>
               {isRegister ? "注册新账号" : "登录"}
             </button>
           </form>
@@ -644,6 +800,17 @@ export default function App() {
   }
 
   const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
+  const myMonthAtts = myAtts.filter((a) => a.month === now.month);
+  const myMonthHours = +myMonthAtts
+    .filter((a) => !(a.status || "").includes("调休(不扣薪)"))
+    .reduce((sum, a) => sum + calcHours(a).work, 0)
+    .toFixed(2);
+  const myMonthPay = myEmp
+    ? myEmp.type === "full"
+      ? Number(myEmp.rate || 0)
+      : myMonthAtts.reduce((sum, a) => sum + calcDayPay(a, myEmp), 0)
+    : 0;
+
   const mySlips = myEmp ? slips.filter((s) => s.no === myEmp.no && s.pub) : [];
   const myReqs = myEmp ? reqs.filter((r) => r.no === myEmp.no) : [];
   const myShifts = myEmp ? shifts.filter((s) => s.no === myEmp.no) : [];
@@ -663,7 +830,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 text-sm">
-      <header className="bg-white border-b p-3 flex flex-wrap items-center justify-between gap-2">
+      <header className="bg-white border-b p-3 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-base text-slate-900">{t.title}</span>
@@ -675,17 +842,46 @@ export default function App() {
             </span>
           </div>
           <div className="text-xs text-slate-500 font-mono">{now.full}</div>
-          {statusMsg && <div className="text-xs text-emerald-700 mt-0.5">{statusMsg}</div>}
         </div>
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {isAdmin && <button onClick={() => setPortal("admin")} className={`px-2.5 py-1.5 rounded ${portal === "admin" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.admin}</button>}
-          <button onClick={() => setPortal("emp")} className={`px-2.5 py-1.5 rounded ${portal === "emp" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.emp}</button>
-          <button onClick={() => setPortal("kiosk")} className={`px-2.5 py-1.5 rounded ${portal === "kiosk" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.kiosk}</button>
-          <button onClick={() => setLang(lang === "zh" ? "ja" : "zh")} className="px-2.5 py-1.5 rounded border">{lang === "zh" ? "日本語" : "中文"}</button>
-          {isAdmin && <button onClick={initDemo} className="px-2.5 py-1.5 rounded bg-emerald-600 text-white">{t.demo}</button>}
-          <button onClick={() => signOut(authInstance)} className="px-2.5 py-1.5 rounded border text-rose-600">退出</button>
+          {isAdmin && <button onClick={() => setPortal("admin")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "admin" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.admin}</button>}
+          <button onClick={() => setPortal("emp")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "emp" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.emp}</button>
+          <button onClick={() => setPortal("kiosk")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "kiosk" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.kiosk}</button>
+          <button onClick={() => setLang(lang === "zh" ? "ja" : "zh")} className={`px-2.5 py-1.5 rounded border ${btnPress}`}>{lang === "zh" ? "日本語" : "中文"}</button>
+          {isAdmin && <button disabled={busyKey === "demo"} onClick={initDemo} className={`px-2.5 py-1.5 rounded bg-emerald-600 text-white ${btnPress}`}>{busyKey === "demo" ? t.submitting : t.demo}</button>}
+          <button onClick={() => signOut(authInstance)} className={`px-2.5 py-1.5 rounded border text-rose-600 ${btnPress}`}>退出</button>
         </div>
       </header>
+
+      {/* 醒目操作回执条 */}
+      {banner && (
+        <div className="max-w-5xl mx-auto px-4 pt-3">
+          <div className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex justify-between items-center shadow-sm border ${
+            banner.type === "err"
+              ? "bg-rose-600 text-white border-rose-700"
+              : "bg-emerald-600 text-white border-emerald-700"
+          }`}>
+            <span>{banner.text}</span>
+            <button type="button" onClick={() => setBanner(null)} className="ml-3 opacity-80 hover:opacity-100">×</button>
+          </div>
+        </div>
+      )}
+
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" onClick={() => setPreviewDoc(null)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center">
+              <div className="font-bold text-sm truncate">{previewDoc.fileName || "凭证预览"}</div>
+              <button onClick={() => setPreviewDoc(null)} className="px-2.5 py-1 bg-slate-100 rounded text-xs">关闭</button>
+            </div>
+            {(previewDoc.fileType || "").includes("pdf") || (previewDoc.fileUrl || "").startsWith("data:application/pdf") ? (
+              <iframe title="pdf-preview" src={previewDoc.fileUrl} className="w-full h-96 border rounded-xl" />
+            ) : (
+              <img src={previewDoc.fileUrl} alt={previewDoc.fileName || "receipt"} className="w-full max-h-96 object-contain rounded-xl bg-slate-100" />
+            )}
+          </div>
+        </div>
+      )}
 
       <main className="max-w-5xl mx-auto p-4 space-y-4">
         {portal === "admin" && isAdmin && (
@@ -693,10 +889,10 @@ export default function App() {
             <div className="flex flex-wrap justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {["empTab", "shiftTab", "commTab", "attTab", "reqTab", "payTab", "noticeTab", "devTab"].map((k) => (
-                  <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded ${tab === k ? "bg-slate-900 text-white" : "bg-white border"}`}>{t[k]}</button>
+                  <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded ${btnPress} ${tab === k ? "bg-slate-900 text-white" : "bg-white border"}`}>{t[k]}</button>
                 ))}
               </div>
-              <button onClick={exportCsv} className="px-3 py-1.5 rounded bg-blue-600 text-white text-xs">{t.csv}</button>
+              <button onClick={exportCsv} className={`px-3 py-1.5 rounded bg-blue-600 text-white text-xs ${btnPress}`}>{t.csv}</button>
             </div>
 
             {tab === "empTab" && (
@@ -712,13 +908,13 @@ export default function App() {
                   <input type="number" placeholder="时薪/月薪" value={formEmp.rate} onChange={(e) => setFormEmp({ ...formEmp, rate: e.target.value })} className="border rounded px-2 py-1.5" />
                   <input type="number" placeholder="交通费" value={formEmp.commRate} onChange={(e) => setFormEmp({ ...formEmp, commRate: e.target.value })} className="border rounded px-2 py-1.5" />
                   <input placeholder="PIN" maxLength={4} value={formEmp.pin} onChange={(e) => setFormEmp({ ...formEmp, pin: e.target.value })} className="border rounded px-2 py-1.5" />
-                  <button type="submit" className="bg-blue-600 text-white rounded px-3 py-1.5">{t.addEmp}</button>
+                  <button type="submit" disabled={busyKey === "addEmp"} className={`bg-blue-600 text-white rounded px-3 py-1.5 ${btnPress}`}>{busyKey === "addEmp" ? t.submitting : t.addEmp}</button>
                 </form>
                 <div className="bg-white rounded-xl border divide-y">
                   {emps.map((e) => (
                     <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
                       <span><strong>{e.no}</strong> {e.name} ({e.type === "full" ? t.fullTime : t.partTime}) · {e.email || t.unboundEmail} · ¥{Number(e.rate || 0).toLocaleString()} · {t.trafficShort}¥{e.commRate} · PIN:{e.pin}</span>
-                      <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className="text-xs px-2 py-1 border rounded">{e.active ? t.active : t.inactive}</button>
+                      <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className={`text-xs px-2 py-1 border rounded ${btnPress}`}>{e.active ? t.active : t.inactive}</button>
                     </div>
                   ))}
                 </div>
@@ -738,8 +934,8 @@ export default function App() {
                     </div>
                     {sh.status === "pending" ? (
                       <div className="flex gap-1.5 shrink-0">
-                        <button onClick={() => reviewShift(sh, true)} className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs">{t.shiftConfirm}</button>
-                        <button onClick={() => reviewShift(sh, false)} className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs">{t.shiftReturn}</button>
+                        <button disabled={busyKey === `revShift_${sh.id}`} onClick={() => reviewShift(sh, true)} className={`px-2.5 py-1 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.shiftConfirm}</button>
+                        <button disabled={busyKey === `revShift_${sh.id}`} onClick={() => reviewShift(sh, false)} className={`px-2.5 py-1 bg-rose-600 text-white rounded text-xs ${btnPress}`}>{t.shiftReturn}</button>
                       </div>
                     ) : <span className="text-xs text-slate-500 shrink-0">{t.shiftStatuses[sh.status] || sh.status}</span>}
                   </div>
@@ -753,12 +949,16 @@ export default function App() {
                   <div key={c.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
                     <div className="space-y-1">
                       <div><strong>{c.no} {c.name}</strong> · {c.month} · <strong className="text-blue-700">¥{Number(c.amount || 0).toLocaleString()}</strong>{c.route ? ` · ${c.route}` : ""}</div>
-                      {c.fileUrl && <div className="text-xs"><a href={c.fileUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline font-medium">{t.viewReceipt} ({c.fileName || "file"})</a></div>}
+                      {c.fileUrl && (
+                        <button type="button" onClick={() => setPreviewDoc(c)} className="text-xs text-blue-600 underline font-medium">
+                          {t.viewReceipt} ({c.fileName || "file"})
+                        </button>
+                      )}
                     </div>
                     {c.status === "pending" ? (
                       <div className="flex gap-1.5 shrink-0">
-                        <button onClick={() => saveDoc("commute_claims", c.id, { status: "approved" })} className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs">{t.approve}</button>
-                        <button onClick={() => saveDoc("commute_claims", c.id, { status: "rejected" })} className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs">{t.reject}</button>
+                        <button onClick={() => { saveDoc("commute_claims", c.id, { status: "approved" }); notify("✓ 已批准交通费凭证"); }} className={`px-2.5 py-1 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.approve}</button>
+                        <button onClick={() => { saveDoc("commute_claims", c.id, { status: "rejected" }); notify("✓ 已驳回交通费凭证"); }} className={`px-2.5 py-1 bg-rose-600 text-white rounded text-xs ${btnPress}`}>{t.reject}</button>
                       </div>
                     ) : <span className="text-xs text-slate-500 shrink-0">{t.statuses[c.status] || c.status}</span>}
                   </div>
@@ -792,8 +992,8 @@ export default function App() {
                       </div>
                       {r.status === "pending" ? (
                         <div className="flex gap-1.5 shrink-0">
-                          <button onClick={() => reviewReq(r, true)} className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs">{t.approve}</button>
-                          <button onClick={() => reviewReq(r, false)} className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs">{t.reject}</button>
+                          <button disabled={busyKey === `revReq_${r.id}`} onClick={() => reviewReq(r, true)} className={`px-2.5 py-1 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.approve}</button>
+                          <button disabled={busyKey === `revReq_${r.id}`} onClick={() => reviewReq(r, false)} className={`px-2.5 py-1 bg-rose-600 text-white rounded text-xs ${btnPress}`}>{t.reject}</button>
                         </div>
                       ) : <span className="text-xs text-slate-500 shrink-0">{t.statuses[r.status] || r.status}</span>}
                     </div>
@@ -804,14 +1004,16 @@ export default function App() {
 
             {tab === "payTab" && (
               <div className="space-y-3">
-                <button onClick={calcPayroll} className="px-4 py-2 bg-blue-600 text-white rounded-lg">生成/刷新 {now.month} 工资单</button>
+                <button disabled={busyKey === "calcPayroll"} onClick={calcPayroll} className={`px-4 py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
+                  {busyKey === "calcPayroll" ? t.submitting : `生成/刷新 ${now.month} 工资单`}
+                </button>
                 <div className="bg-white rounded-xl border divide-y">
                   {slips.map((s) => (
                     <div key={s.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
                       <div><strong>{s.no} {s.name}</strong> (v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
                       <div className="flex items-center gap-2 text-xs">
                         <span>{s.conf ? `${t.confirmed}(${s.confAt})` : s.pub ? "已发布/待确认" : "未发布"}</span>
-                        <button onClick={() => saveDoc("payslips", s.id, { pub: true, conf: false })} className="px-2.5 py-1 bg-emerald-600 text-white rounded">发布</button>
+                        <button onClick={() => { saveDoc("payslips", s.id, { pub: true, conf: false }); notify(`✓ 已发布 ${s.no} ${s.name} 工资单`); }} className={`px-2.5 py-1 bg-emerald-600 text-white rounded ${btnPress}`}>发布</button>
                       </div>
                     </div>
                   ))}
@@ -831,7 +1033,7 @@ export default function App() {
                     <div className="text-xs text-slate-500">{t.shiftDeadlineDay}</div>
                     <input type="number" min={1} max={31} value={shiftDeadlineDay} onChange={(e) => setShiftDeadlineDay(e.target.value)} className="w-full border rounded px-3 py-1.5" />
                   </div>
-                  <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-lg">{t.saveDeadlines}</button>
+                  <button type="submit" disabled={busyKey === "saveDeadlines"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>{busyKey === "saveDeadlines" ? t.submitting : t.saveDeadlines}</button>
                 </form>
 
                 <form onSubmit={sendNotice} className="bg-white p-4 rounded-xl border space-y-3">
@@ -858,7 +1060,7 @@ export default function App() {
                     </div>
                   )}
                   <textarea rows={2} placeholder={t.noticeMsgPlaceholder} value={noticeText} onChange={(e) => setNoticeText(e.target.value)} className="w-full border rounded px-3 py-1.5" />
-                  <button type="submit" className="w-full py-2 bg-emerald-600 text-white rounded-lg">{t.sendNoticeBtn}</button>
+                  <button type="submit" disabled={busyKey === "sendNotice"} className={`w-full py-2 bg-emerald-600 text-white rounded-lg ${btnPress}`}>{busyKey === "sendNotice" ? t.submitting : t.sendNoticeBtn}</button>
                 </form>
               </div>
             )}
@@ -867,8 +1069,8 @@ export default function App() {
               <div className="bg-white p-4 rounded-xl border space-y-2">
                 <div>当前 iPad 授权码： <strong className="text-lg font-mono text-blue-600">{devCode}</strong></div>
                 <div className="flex gap-2">
-                  <button onClick={async () => { const code = String(Math.floor(100000 + Math.random() * 900000)); setDevCode(code); await saveDoc("config", "device", { code }); }} className="px-3 py-1.5 bg-blue-600 text-white rounded text-xs">刷新授权码</button>
-                  <button onClick={() => setBound(false)} className="px-3 py-1.5 border rounded text-xs">撤销当前设备授权</button>
+                  <button onClick={async () => { const code = String(Math.floor(100000 + Math.random() * 900000)); setDevCode(code); await saveDoc("config", "device", { code }); notify(`✓ 已刷新授权码：${code}`); }} className={`px-3 py-1.5 bg-blue-600 text-white rounded text-xs ${btnPress}`}>刷新授权码</button>
+                  <button onClick={() => { setBound(false); notify("✓ 已撤销当前设备授权"); }} className={`px-3 py-1.5 border rounded text-xs ${btnPress}`}>撤销当前设备授权</button>
                 </div>
               </div>
             )}
@@ -878,16 +1080,35 @@ export default function App() {
         {portal === "emp" && (
           <div className="max-w-md mx-auto space-y-4">
             {!myEmp ? (
-              <div className="p-4 rounded-xl border text-amber-800 bg-amber-50 text-xs space-y-1">
-                <div className="font-bold">当前登录账号尚未绑定员工档案</div>
-                <div>登录邮箱：{user.email}</div>
-                <div>请让管理员在「员工管理」中添加您的档案并填入该邮箱，即可查看您的个人考勤与工资单。</div>
-              </div>
+              <form onSubmit={handleBindSelf} className="bg-white p-4 rounded-xl border space-y-2.5 text-xs">
+                <div className="font-bold text-amber-900">绑定我的员工档案（{user.email}）</div>
+                <div className="text-slate-600">输入管理员分配的工号与 PIN 码即可绑定查看个人考勤、工时收入明细与排班：</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input placeholder="工号 (如 P001)" value={bindNo} onChange={(e) => setBindNo(e.target.value)} className="border rounded px-2.5 py-1.5 font-mono" />
+                  <input type="password" placeholder="PIN (如 2222)" value={bindPin} onChange={(e) => setBindPin(e.target.value)} className="border rounded px-2.5 py-1.5 font-mono" />
+                </div>
+                <button type="submit" disabled={busyKey === "bindSelf"} className={`w-full py-2 bg-blue-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "bindSelf" ? t.submitting : "绑定员工档案"}</button>
+              </form>
             ) : (
               <>
-                <div className="bg-white p-4 rounded-xl border space-y-1">
-                  <div className="font-bold text-base">{myEmp.no} {myEmp.name}</div>
-                  <div className="text-xs text-slate-500">绑定邮箱：{myEmp.email} · {myEmp.type === "full" ? t.fullTime : t.partTime}</div>
+                <div className="bg-white p-4 rounded-xl border space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <div className="font-bold text-base">{myEmp.no} {myEmp.name}</div>
+                      <div className="text-xs text-slate-500">{myEmp.type === "full" ? t.fullTime : t.partTime} · {now.month}</div>
+                    </div>
+                    <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">¥{Number(myEmp.rate || 0).toLocaleString()}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="p-3 rounded-xl bg-slate-900 text-white">
+                      <div className="text-[11px] text-slate-300">{t.summaryHours}</div>
+                      <div className="text-lg font-bold font-mono">{myMonthHours}h</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-emerald-950 text-emerald-300">
+                      <div className="text-[11px] text-emerald-200/80">{t.summaryPay}</div>
+                      <div className="text-lg font-bold font-mono">¥{Number(myMonthPay || 0).toLocaleString()}</div>
+                    </div>
+                  </div>
                 </div>
 
                 {myNotices.length > 0 && (
@@ -899,11 +1120,35 @@ export default function App() {
                           <div className="text-slate-800 font-medium">{n.message}</div>
                           <div className="text-[11px] text-slate-400 font-mono">{n.createdAt}</div>
                         </div>
-                        <button onClick={() => saveDoc("notices", n.id, { readBy: [...(n.readBy || []), myEmp.no] })} className="text-xs px-2 py-1 bg-amber-600 text-white rounded shrink-0">{t.markReadBtn}</button>
+                        <button onClick={() => { saveDoc("notices", n.id, { readBy: [...(n.readBy || []), myEmp.no] }); notify("✓ 已确认通知"); }} className={`text-xs px-2 py-1 bg-amber-600 text-white rounded shrink-0 ${btnPress}`}>{t.markReadBtn}</button>
                       </div>
                     ))}
                   </div>
                 )}
+
+                <div className="bg-white p-4 rounded-xl border space-y-2">
+                  <div className="font-bold">{t.myRecords}</div>
+                  {myAtts.length === 0 ? (
+                    <div className="text-xs text-slate-400">暂无考勤记录</div>
+                  ) : (
+                    myAtts.map((a) => {
+                      const c = calcHours(a);
+                      const dayPay = calcDayPay(a, myEmp);
+                      return (
+                        <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 border flex justify-between items-center gap-2">
+                          <div className="space-y-0.5">
+                            <div className="font-semibold text-xs">{a.date} · <span className="text-slate-500">{t.attStatus[a.status] || a.status}</span></div>
+                            <div className="text-[11px] font-mono text-slate-500">{t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}</div>
+                          </div>
+                          <div className="text-right font-mono">
+                            <div className="text-xs font-bold text-slate-800">{c.work}h</div>
+                            {myEmp.type !== "full" && <div className="text-xs font-bold text-emerald-700">¥{dayPay.toLocaleString()}</div>}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
 
                 <form onSubmit={submitShiftPlan} className="bg-white p-4 rounded-xl border space-y-3">
                   <div className="flex justify-between items-center gap-2 flex-wrap">
@@ -921,7 +1166,7 @@ export default function App() {
                     <div className="flex gap-1 justify-between">
                       {t.weekdays.map((wLabel, dow) => {
                         const checked = presetDays.includes(dow);
-                        return <button key={dow} type="button" onClick={() => setPresetDays((prev) => prev.includes(dow) ? prev.filter((x) => x !== dow) : [...prev, dow])} className={`w-8 h-8 rounded-lg text-xs font-semibold border ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600"}`}>{wLabel}</button>;
+                        return <button key={dow} type="button" onClick={() => setPresetDays((prev) => prev.includes(dow) ? prev.filter((x) => x !== dow) : [...prev, dow])} className={`w-8 h-8 rounded-lg text-xs font-semibold border ${btnPress} ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600"}`}>{wLabel}</button>;
                       })}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -929,8 +1174,8 @@ export default function App() {
                       <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
                     </div>
                     <div className="flex gap-2">
-                      <button type="button" onClick={applyPresetToMonth} className="flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium">{t.applyPresetBtn}</button>
-                      <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className="px-3 py-1.5 border bg-white rounded text-xs text-slate-600">{t.clearCalBtn}</button>
+                      <button type="button" onClick={applyPresetToMonth} className={`flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium ${btnPress}`}>{t.applyPresetBtn}</button>
+                      <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className={`px-3 py-1.5 border bg-white rounded text-xs text-slate-600 ${btnPress}`}>{t.clearCalBtn}</button>
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -944,7 +1189,7 @@ export default function App() {
                         const item = shiftMap[cell.date];
                         const isSelected = selectedCalDate === cell.date;
                         return (
-                          <button key={cell.date} type="button" onClick={() => toggleCalendarDay(cell.date)} className={`h-12 rounded-lg border p-1 flex flex-col items-center justify-center text-center transition ${item ? "bg-emerald-50 border-emerald-400 text-emerald-900" : "bg-white border-slate-200 text-slate-600"} ${isSelected ? "ring-2 ring-blue-500" : ""}`}>
+                          <button key={cell.date} type="button" onClick={() => toggleCalendarDay(cell.date)} className={`h-12 rounded-lg border p-1 flex flex-col items-center justify-center text-center ${btnPress} ${item ? "bg-emerald-50 border-emerald-400 text-emerald-900" : "bg-white border-slate-200 text-slate-600"} ${isSelected ? "ring-2 ring-blue-500" : ""}`}>
                             <span className="text-xs font-bold leading-none">{cell.day}</span>
                             {item ? <span className="text-[10px] font-mono leading-tight mt-0.5">{item.inTime}</span> : <span className="text-[10px] text-slate-300 mt-0.5">-</span>}
                           </button>
@@ -965,8 +1210,8 @@ export default function App() {
                     </div>
                   )}
                   <input placeholder={t.shiftNotePlaceholder} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} className="w-full border rounded px-2.5 py-1.5" />
-                  <button type="submit" disabled={Object.keys(shiftMap).length === 0} className="w-full py-2 bg-emerald-600 disabled:bg-slate-300 text-white rounded-lg font-medium">
-                    {t.submitShift}（{Object.keys(shiftMap).length}{t.daysUnit}）
+                  <button type="submit" disabled={busyKey === "submitShift" || Object.keys(shiftMap).length === 0} className={`w-full py-2 bg-emerald-600 disabled:bg-slate-300 text-white rounded-lg font-medium ${btnPress}`}>
+                    {busyKey === "submitShift" ? t.submitting : `${t.submitShift}（${Object.keys(shiftMap).length}${t.daysUnit}）`}
                   </button>
                 </form>
 
@@ -987,15 +1232,15 @@ export default function App() {
                     <div className="text-xs text-slate-500">{t.commFileLabel}</div>
                     <input type="file" accept="image/*,application/pdf" required onChange={(e) => setCommFile(e.target.files?.[0] || null)} className="w-full border rounded px-2 py-1.5 text-xs bg-slate-50" />
                   </div>
-                  <button type="submit" disabled={uploadingComm || !commFile} className="w-full py-2 bg-blue-600 disabled:bg-slate-300 text-white rounded-lg">
-                    {uploadingComm ? "上传中..." : t.submitComm}
+                  <button type="submit" disabled={busyKey === "submitComm" || !commFile} className={`w-full py-2 bg-blue-600 disabled:bg-slate-300 text-white rounded-lg ${btnPress}`}>
+                    {busyKey === "submitComm" ? t.submitting : t.submitComm}
                   </button>
                   {myCommClaims.length > 0 && (
                     <div className="pt-2 border-t space-y-1.5">
                       {myCommClaims.map((c) => (
                         <div key={c.id} className="text-xs flex justify-between items-center text-slate-600">
                           <span>{c.month} · ¥{Number(c.amount || 0).toLocaleString()} ({t.statuses[c.status] || c.status})</span>
-                          {c.fileUrl && <a href={c.fileUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">{t.viewReceipt}</a>}
+                          {c.fileUrl && <button type="button" onClick={() => setPreviewDoc(c)} className="text-blue-600 underline">{t.viewReceipt}</button>}
                         </div>
                       ))}
                     </div>
@@ -1049,7 +1294,9 @@ export default function App() {
                     </div>
                   )}
                   <input placeholder={t.reasonPlaceholder} value={reqForm.reason} onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                  <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-lg">{t.submitReq}</button>
+                  <button type="submit" disabled={busyKey === "submitReq"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
+                    {busyKey === "submitReq" ? t.submitting : t.submitReq}
+                  </button>
                 </form>
 
                 <div className="bg-white p-4 rounded-xl border space-y-2">
@@ -1064,7 +1311,7 @@ export default function App() {
                       <div className="flex justify-between font-bold"><span>{s.month} (v{s.ver})</span><span>¥{Number(s.total || 0).toLocaleString()}</span></div>
                       <div className="text-xs text-slate-600">基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}</div>
                       {s.conf ? <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div> : (
-                        <button onClick={() => saveDoc("payslips", s.id, { conf: true, confAt: now.full })} className="w-full py-1.5 bg-emerald-600 text-white rounded text-xs">{t.confirmSlip}</button>
+                        <button onClick={() => { saveDoc("payslips", s.id, { conf: true, confAt: now.full }); notify("✓ 已确认工资单"); }} className={`w-full py-1.5 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.confirmSlip}</button>
                       )}
                     </div>
                   ))}
@@ -1081,8 +1328,7 @@ export default function App() {
                 </div>
 
                 <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">{t.myRecords}</div>
-                  {myAtts.map((a) => <div key={a.id} className="text-xs font-mono border-b pb-1.5">{a.date} · {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"} ({t.attStatus[a.status] || a.status})</div>)}
+                  <div className="font-bold">我的申请记录</div>
                   {myReqs.map((r) => {
                     const detail = formatReqDetail(r, t);
                     return (
@@ -1104,19 +1350,19 @@ export default function App() {
             {!bound ? (
               <div className="space-y-2">
                 <input placeholder="输入6位授权码 (默认888666)" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
-                <button onClick={() => setBound(codeIn.trim() === devCode)} className="w-full py-2 bg-blue-600 text-white rounded-lg">绑定此 iPad</button>
+                <button onClick={() => { const ok = codeIn.trim() === devCode; setBound(ok); notify(ok ? "✓ 已绑定此 iPad" : "授权码错误", ok ? "ok" : "err"); }} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>绑定此 iPad</button>
               </div>
             ) : (
               <div className="space-y-2.5">
                 <input placeholder="工号 (如 F001 / P001)" value={kNo} onChange={(e) => setKNo(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
                 <input type="password" placeholder="PIN (如 1234)" value={kPin} onChange={(e) => setKPin(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
                 <div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => doClock("inTime", t.clockIn)} className="py-2.5 bg-emerald-600 text-white rounded-lg font-semibold">{t.clockIn}</button>
-                  <button onClick={() => doClock("bStart", t.breakStart)} className="py-2.5 bg-amber-600 text-white rounded-lg font-semibold">{t.breakStart}</button>
-                  <button onClick={() => doClock("bEnd", t.breakEnd)} className="py-2.5 bg-sky-600 text-white rounded-lg font-semibold">{t.breakEnd}</button>
-                  <button onClick={() => doClock("outTime", t.clockOut)} className="py-2.5 bg-blue-600 text-white rounded-lg font-semibold">{t.clockOut}</button>
+                  <button disabled={Boolean(busyKey)} onClick={() => doClock("inTime", t.clockIn)} className={`py-2.5 bg-emerald-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_inTime" ? t.submitting : t.clockIn}</button>
+                  <button disabled={Boolean(busyKey)} onClick={() => doClock("bStart", t.breakStart)} className={`py-2.5 bg-amber-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_bStart" ? t.submitting : t.breakStart}</button>
+                  <button disabled={Boolean(busyKey)} onClick={() => doClock("bEnd", t.breakEnd)} className={`py-2.5 bg-sky-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_bEnd" ? t.submitting : t.breakEnd}</button>
+                  <button disabled={Boolean(busyKey)} onClick={() => doClock("outTime", t.clockOut)} className={`py-2.5 bg-blue-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_outTime" ? t.submitting : t.clockOut}</button>
                 </div>
-                {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded text-xs">{kMsg}</div>}
+                {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded text-xs font-medium">{kMsg}</div>}
               </div>
             )}
           </div>
