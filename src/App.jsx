@@ -16,6 +16,12 @@ import {
   setDoc,
   onSnapshot,
 } from "firebase/firestore";
+import {
+  getStorage,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+} from "firebase/storage";
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyAi6DjVvAJg-LiilZjxSkczl_9jRi0wILk",
@@ -38,7 +44,8 @@ const T = {
     demo: "一键初始化测试数据",
     csv: "导出工资 CSV",
     empTab: "员工管理",
-    shiftTab: "排班申报",
+    shiftTab: "排班日程",
+    commTab: "交通费凭证",
     attTab: "考勤记录",
     reqTab: "申请审批",
     payTab: "工资结算",
@@ -85,17 +92,32 @@ const T = {
     actualWork: "实工",
     overtime: "加班",
     nightWork: "深夜",
-    shiftFormTitle: "提交下月出勤计划（排班申报）",
-    targetMonth: "申报月份",
-    addShiftDay: "+ 添加出勤日",
-    shiftNotePlaceholder: "排班备注（如：每周二四可全天、希望早班等）",
-    submitShift: "提交下月出勤计划",
-    shiftSubmitted: "下月出勤计划已提交，等待管理员确认",
-    shiftConfirm: "确认排班",
+    shiftFormTitle: "下月排班申报（仅作日程参考，不影响打卡算薪）",
+    targetMonth: "选择月份",
+    quickPresetTitle: "固定班次快捷设置",
+    applyPresetBtn: "一键应用到本月日历",
+    clearCalBtn: "清空本月",
+    calTip: "点击下方日历日期可添加/取消出勤，或调整当天时段：",
+    selectedDayEdit: "当前编辑日期",
+    removeDayBtn: "取消该日出勤",
+    shiftNotePlaceholder: "排班备注（如：考试周需请假、希望早班等）",
+    submitShift: "提交本月排班日程",
+    shiftSubmitted: "排班日程已提交（仅作日程参考）",
+    shiftConfirm: "确认日程",
     shiftReturn: "退回修改",
-    noShifts: "暂无排班申报记录",
-    myShiftsTitle: "我的下月出勤申报记录",
+    noShifts: "暂无排班日程记录",
+    myShiftsTitle: "我的已提交排班日程",
     daysUnit: "天",
+    weekdays: ["日", "一", "二", "三", "四", "五", "六"],
+    commFormTitle: "提交交通费凭证（支持截图 / PDF）",
+    commMonthLabel: "报销月份",
+    commAmountLabel: "金额 (円)",
+    commRoutePlaceholder: "乘车区间/说明（如：川口〜新宿 定期券）",
+    commFileLabel: "上传截图或 PDF 文件",
+    submitComm: "提交交通费凭证",
+    commSubmitted: "交通费凭证已上传，等待管理员审核",
+    viewReceipt: "查看凭证 (图/PDF)",
+    noCommList: "暂无交通费凭证记录",
     cats: {
       fix: "补卡修改",
       comp: "调休（休息+补班）",
@@ -109,7 +131,7 @@ const T = {
     },
     shiftStatuses: {
       pending: "待确认",
-      confirmed: "已确认排班",
+      confirmed: "日程已确认",
       returned: "已退回",
     },
     attStatus: {
@@ -118,7 +140,6 @@ const T = {
       "调休(不扣薪)": "调休(不扣薪)",
       调休补班: "调休补班",
       有薪休假: "有薪休假",
-      排班已定: "排班已定",
     },
   },
   ja: {
@@ -129,7 +150,8 @@ const T = {
     demo: "テストデータ初期化",
     csv: "給与 CSV 出力",
     empTab: "社員管理",
-    shiftTab: "シフト希望",
+    shiftTab: "シフト日程",
+    commTab: "交通費証憑",
     attTab: "勤怠一覧",
     reqTab: "申請承認",
     payTab: "給与計算",
@@ -176,17 +198,32 @@ const T = {
     actualWork: "実働",
     overtime: "残業",
     nightWork: "深夜",
-    shiftFormTitle: "来月の出勤予定（シフト希望提出）",
+    shiftFormTitle: "来月シフト希望（日程参考用・給与計算には影響しません）",
     targetMonth: "対象月",
-    addShiftDay: "+ 出勤日を追加",
-    shiftNotePlaceholder: "備考（例：火・木は終日可、早番希望など）",
-    submitShift: "シフト希望を送信",
-    shiftSubmitted: "来月のシフト希望を送信しました",
-    shiftConfirm: "シフト確定",
+    quickPresetTitle: "固定シフト一括設定",
+    applyPresetBtn: "選択曜日を一括反映",
+    clearCalBtn: "クリア",
+    calTip: "カレンダーの日付をタップして出勤日の追加・解除・時間変更ができます：",
+    selectedDayEdit: "選択中の日付",
+    removeDayBtn: "この日の出勤を解除",
+    shiftNotePlaceholder: "備考（例：試験期間休み希望、早番希望など）",
+    submitShift: "シフト日程を送信",
+    shiftSubmitted: "シフト日程を送信しました（日程参考用）",
+    shiftConfirm: "日程確定",
     shiftReturn: "差戻し",
-    noShifts: "シフト希望の提出はまだありません",
-    myShiftsTitle: "提出済みのシフト希望一覧",
+    noShifts: "シフト日程の提出はまだありません",
+    myShiftsTitle: "提出済みのシフト日程",
     daysUnit: "日",
+    weekdays: ["日", "月", "火", "水", "木", "金", "土"],
+    commFormTitle: "交通費証憑の提出（画像・PDF対応）",
+    commMonthLabel: "対象月",
+    commAmountLabel: "金額 (円)",
+    commRoutePlaceholder: "区間・備考（例：川口〜新宿 定期代）",
+    commFileLabel: "スクリーンショットまたはPDFを選択",
+    submitComm: "交通費証憑を送信",
+    commSubmitted: "交通費証憑を送信しました",
+    viewReceipt: "証憑を見る (画像/PDF)",
+    noCommList: "交通費証憑の提出はまだありません",
     cats: {
       fix: "打刻修正",
       comp: "振替休日（休日・振替日）",
@@ -200,7 +237,7 @@ const T = {
     },
     shiftStatuses: {
       pending: "確認待ち",
-      confirmed: "シフト確定",
+      confirmed: "日程確定",
       returned: "差戻し",
     },
     attStatus: {
@@ -209,7 +246,6 @@ const T = {
       "调休(不扣薪)": "振替休日",
       调休补班: "振替出勤",
       有薪休假: "有給休暇",
-      排班已定: "シフト確定",
     },
   },
 };
@@ -237,6 +273,21 @@ function jstNow() {
     nextMonth: `${nextY}-${nextM}`,
     full: `${m.year}-${m.month}-${m.day} ${m.hour}:${m.minute}:${m.second} JST`,
   };
+}
+
+function buildMonthGrid(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return [];
+  const firstDow = new Date(y, m - 1, 1).getDay();
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const dow = new Date(y, m - 1, d).getDay();
+    cells.push({ day: d, date: dateStr, dow });
+  }
+  return cells;
 }
 
 function calcHours(r) {
@@ -302,6 +353,15 @@ function formatReqDetail(r, t) {
   return parts.join(" · ");
 }
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function App() {
   const [lang, setLang] = useState("zh");
   const [portal, setPortal] = useState("emp");
@@ -309,6 +369,7 @@ export default function App() {
   const [now, setNow] = useState(jstNow());
   const [authInstance, setAuthInstance] = useState(null);
   const [db, setDb] = useState(null);
+  const [storage, setStorage] = useState(null);
   const [user, setUser] = useState(null);
   const [syncOk, setSyncOk] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -322,6 +383,7 @@ export default function App() {
   const [atts, setAtts] = useState([]);
   const [reqs, setReqs] = useState([]);
   const [shifts, setShifts] = useState([]);
+  const [commClaims, setCommClaims] = useState([]);
   const [slips, setSlips] = useState([]);
   const [devCode, setDevCode] = useState("888666");
   const [bound, setBound] = useState(false);
@@ -354,12 +416,24 @@ export default function App() {
     reason: "",
   });
 
+  // 月历排班状态
   const initNextMonth = jstNow().nextMonth;
   const [shiftMonth, setShiftMonth] = useState(initNextMonth);
-  const [shiftItems, setShiftItems] = useState([
-    { date: `${initNextMonth}-01`, inTime: "09:00", outTime: "18:00" },
-  ]);
+  const [shiftMap, setShiftMap] = useState({});
+  const [selectedCalDate, setSelectedCalDate] = useState("");
+  const [presetDays, setPresetDays] = useState([1, 2, 3, 4, 5]);
+  const [presetIn, setPresetIn] = useState("09:00");
+  const [presetOut, setPresetOut] = useState("18:00");
   const [shiftNote, setShiftNote] = useState("");
+
+  // 交通费凭证上传状态
+  const [commForm, setCommForm] = useState({
+    month: jstNow().month,
+    amount: 6000,
+    route: "",
+  });
+  const [commFile, setCommFile] = useState(null);
+  const [uploadingComm, setUploadingComm] = useState(false);
 
   const t = T[lang];
   const isAdmin = Boolean(
@@ -391,8 +465,10 @@ export default function App() {
       const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
       const auth = getAuth(app);
       const firestore = getFirestore(app);
+      const st = getStorage(app);
       setAuthInstance(auth);
       setDb(firestore);
+      setStorage(st);
 
       const unsubAuth = onAuthStateChanged(auth, (u) => {
         setUser(u);
@@ -416,6 +492,7 @@ export default function App() {
       setAtts([]);
       setReqs([]);
       setShifts([]);
+      setCommClaims([]);
       setSlips([]);
       return;
     }
@@ -442,6 +519,11 @@ export default function App() {
       list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
       setShifts(list);
     });
+    const unsubComm = onSnapshot(collection(db, `${base}/commute_claims`), (snap) => {
+      const list = snap.docs.map((d) => d.data());
+      list.sort((a, b) => (b.id || "").localeCompare(a.id || ""));
+      setCommClaims(list);
+    });
     const unsubSlips = onSnapshot(collection(db, `${base}/payslips`), (snap) => {
       setSlips(snap.docs.map((d) => d.data()));
     });
@@ -454,6 +536,7 @@ export default function App() {
       unsubAtts();
       unsubReqs();
       unsubShifts();
+      unsubComm();
       unsubSlips();
       unsubCfg();
     };
@@ -533,20 +616,6 @@ export default function App() {
     ];
     for (const a of dAtts) await saveDoc("attendance", a.id, a);
 
-    await saveDoc("requests", "R1", {
-      id: "R1",
-      no: "P001",
-      name: "林 美咲",
-      cat: "comp",
-      date: `${m}-10`,
-      offDate: `${m}-10`,
-      makeupDate: `${m}-12`,
-      inTime: "",
-      outTime: "",
-      newRate: 0,
-      reason: "调休申请",
-      status: "pending",
-    });
     await saveDoc("config", "device", { code: devCode });
     setStatusMsg("测试数据已写入云端");
   };
@@ -630,18 +699,58 @@ export default function App() {
     setKMsg(`打卡成功：${emp.name} ${label} ${now.time}`);
   };
 
+  // 固定班次一键应用到月历
+  const applyPresetToMonth = () => {
+    const grid = buildMonthGrid(shiftMonth);
+    const nextMap = {};
+    grid.forEach((cell) => {
+      if (cell && presetDays.includes(cell.dow)) {
+        nextMap[cell.date] = { inTime: presetIn, outTime: presetOut };
+      }
+    });
+    setShiftMap(nextMap);
+    const firstDate = Object.keys(nextMap).sort()[0] || "";
+    setSelectedCalDate(firstDate);
+  };
+
+  const toggleCalendarDay = (dateStr) => {
+    setSelectedCalDate(dateStr);
+    setShiftMap((prev) => {
+      if (prev[dateStr]) return prev;
+      return {
+        ...prev,
+        [dateStr]: { inTime: presetIn, outTime: presetOut },
+      };
+    });
+  };
+
+  const removeCalendarDay = (dateStr) => {
+    setShiftMap((prev) => {
+      const copy = { ...prev };
+      delete copy[dateStr];
+      return copy;
+    });
+    if (selectedCalDate === dateStr) setSelectedCalDate("");
+  };
+
+  // 提交月历排班（仅写入 shifts，不影响 attendance 算薪）
   const submitShiftPlan = async (e) => {
     e.preventDefault();
     if (!myEmp) return;
-    const validItems = shiftItems.filter((it) => it.date);
-    if (!validItems.length) return;
+    const dates = Object.keys(shiftMap).sort();
+    if (!dates.length) return;
+    const items = dates.map((d) => ({
+      date: d,
+      inTime: shiftMap[d].inTime,
+      outTime: shiftMap[d].outTime,
+    }));
     const id = `S_${shiftMonth}_${myEmp.no}_${Date.now()}`;
     await saveDoc("shifts", id, {
       id,
       month: shiftMonth,
       no: myEmp.no,
       name: myEmp.name,
-      items: validItems,
+      items,
       note: shiftNote.trim(),
       status: "pending",
       createdAt: now.full,
@@ -650,26 +759,57 @@ export default function App() {
     setStatusMsg(t.shiftSubmitted);
   };
 
+  // 确认排班：只更新 shifts 状态，不写进 attendance，保证打卡算薪独立
   const reviewShift = async (sh, ok) => {
     if (!isAdmin) return;
     await saveDoc("shifts", sh.id, { status: ok ? "confirmed" : "returned" });
-    if (ok && Array.isArray(sh.items)) {
-      for (const it of sh.items) {
-        if (!it.date) continue;
-        const attId = `${it.date}-${sh.no}`;
-        await saveDoc("attendance", attId, {
-          id: attId,
-          date: it.date,
-          month: it.date.slice(0, 7),
-          no: sh.no,
-          name: sh.name,
-          inTime: it.inTime || "09:00",
-          bStart: "",
-          bEnd: "",
-          outTime: it.outTime || "18:00",
-          status: "排班已定",
-        });
+  };
+
+  // 提交交通费凭证（图片或 PDF）
+  const submitCommClaim = async (e) => {
+    e.preventDefault();
+    if (!myEmp || !commFile) return;
+    setUploadingComm(true);
+    try {
+      const id = `C_${commForm.month}_${myEmp.no}_${Date.now()}`;
+      let fileUrl = "";
+      if (storage) {
+        try {
+          const storageRef = ref(storage, `commute/${myEmp.no}/${id}_${commFile.name}`);
+          await uploadBytes(storageRef, commFile);
+          fileUrl = await getDownloadURL(storageRef);
+        } catch {
+          if (commFile.size <= 700 * 1024) {
+            fileUrl = await readFileAsDataUrl(commFile);
+          } else {
+            throw new Error("文件超过 700KB，请在 Firebase Storage 开启读写规则后重试");
+          }
+        }
+      } else {
+        fileUrl = await readFileAsDataUrl(commFile);
       }
+
+      await saveDoc("commute_claims", id, {
+        id,
+        month: commForm.month,
+        no: myEmp.no,
+        name: myEmp.name,
+        amount: +commForm.amount,
+        route: commForm.route.trim(),
+        fileName: commFile.name,
+        fileType: commFile.type || "application/octet-stream",
+        fileUrl,
+        status: "pending",
+        createdAt: now.full,
+      });
+
+      setCommForm({ ...commForm, route: "" });
+      setCommFile(null);
+      setStatusMsg(t.commSubmitted);
+    } catch (err) {
+      setStatusMsg(err?.message || "上传失败，请检查网络或文件大小");
+    } finally {
+      setUploadingComm(false);
     }
   };
 
@@ -889,6 +1029,8 @@ export default function App() {
   const mySlips = myEmp ? slips.filter((s) => s.no === myEmp.no && s.pub) : [];
   const myReqs = myEmp ? reqs.filter((r) => r.no === myEmp.no) : [];
   const myShifts = myEmp ? shifts.filter((s) => s.no === myEmp.no) : [];
+  const myCommClaims = myEmp ? commClaims.filter((c) => c.no === myEmp.no) : [];
+  const monthGrid = buildMonthGrid(shiftMonth);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 text-sm">
@@ -962,7 +1104,7 @@ export default function App() {
           <>
             <div className="flex flex-wrap justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
-                {["empTab", "shiftTab", "attTab", "reqTab", "payTab", "devTab"].map((k) => (
+                {["empTab", "shiftTab", "commTab", "attTab", "reqTab", "payTab", "devTab"].map((k) => (
                   <button
                     key={k}
                     onClick={() => setTab(k)}
@@ -1072,11 +1214,11 @@ export default function App() {
                         <div>
                           <strong>{sh.no} {sh.name}</strong> · {sh.month}（{sh.items?.length || 0}{t.daysUnit}）
                         </div>
-                        <div className="text-xs font-mono text-slate-600 space-y-0.5">
+                        <div className="flex flex-wrap gap-1 text-xs font-mono text-slate-700">
                           {(sh.items || []).map((it, idx) => (
-                            <div key={idx}>
-                              • {it.date} : {it.inTime} ~ {it.outTime}
-                            </div>
+                            <span key={idx} className="px-2 py-0.5 bg-slate-100 rounded">
+                              {it.date.slice(5)} {it.inTime}-{it.outTime}
+                            </span>
                           ))}
                         </div>
                         {sh.note && (
@@ -1103,6 +1245,58 @@ export default function App() {
                       ) : (
                         <span className="text-xs text-slate-500 shrink-0">
                           {t.shiftStatuses[sh.status] || sh.status}
+                        </span>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {tab === "commTab" && (
+              <div className="bg-white rounded-xl border divide-y">
+                {commClaims.length === 0 ? (
+                  <div className="p-4 text-xs text-slate-400">{t.noCommList}</div>
+                ) : (
+                  commClaims.map((c) => (
+                    <div key={c.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
+                      <div className="space-y-1">
+                        <div>
+                          <strong>{c.no} {c.name}</strong> · {c.month} ·{" "}
+                          <strong className="text-blue-700">¥{Number(c.amount || 0).toLocaleString()}</strong>
+                          {c.route ? ` · ${c.route}` : ""}
+                        </div>
+                        {c.fileUrl && (
+                          <div className="flex items-center gap-2 text-xs">
+                            <a
+                              href={c.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-blue-600 underline font-medium"
+                            >
+                              {t.viewReceipt} ({c.fileName || "file"})
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                      {c.status === "pending" ? (
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            onClick={() => saveDoc("commute_claims", c.id, { status: "approved" })}
+                            className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs"
+                          >
+                            {t.approve}
+                          </button>
+                          <button
+                            onClick={() => saveDoc("commute_claims", c.id, { status: "rejected" })}
+                            className="px-2.5 py-1 bg-rose-600 text-white rounded text-xs"
+                          >
+                            {t.reject}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500 shrink-0">
+                          {t.statuses[c.status] || c.status}
                         </span>
                       )}
                     </div>
@@ -1214,368 +1408,4 @@ export default function App() {
                 <div className="flex gap-2">
                   <button
                     onClick={async () => {
-                      const code = String(Math.floor(100000 + Math.random() * 900000));
-                      setDevCode(code);
-                      await saveDoc("config", "device", { code });
-                    }}
-                    className="px-3 py-1.5 bg-blue-600 text-white rounded text-xs"
-                  >
-                    刷新授权码
-                  </button>
-                  <button
-                    onClick={() => setBound(false)}
-                    className="px-3 py-1.5 border rounded text-xs"
-                  >
-                    撤销当前设备授权
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {portal === "emp" && (
-          <div className="max-w-md mx-auto space-y-4">
-            {!myEmp ? (
-              <div className="bg-white p-4 rounded-xl border text-amber-800 bg-amber-50 text-xs space-y-1">
-                <div className="font-bold">当前登录账号尚未绑定员工档案</div>
-                <div>登录邮箱：{user.email}</div>
-                <div>请让管理员在「员工管理」中添加您的档案并填入该邮箱，即可查看您的个人考勤与工资单。</div>
-              </div>
-            ) : (
-              <>
-                <div className="bg-white p-4 rounded-xl border space-y-1">
-                  <div className="font-bold text-base">
-                    {myEmp.no} {myEmp.name}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    绑定邮箱：{myEmp.email} · {myEmp.type === "full" ? t.fullTime : t.partTime}
-                  </div>
-                </div>
-
-                <form onSubmit={submitShiftPlan} className="bg-white p-4 rounded-xl border space-y-2.5">
-                  <div className="font-bold">{t.shiftFormTitle}</div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.targetMonth}</div>
-                    <input
-                      type="month"
-                      value={shiftMonth}
-                      onChange={(e) => {
-                        const mVal = e.target.value;
-                        setShiftMonth(mVal);
-                        setShiftItems([{ date: `${mVal}-01`, inTime: "09:00", outTime: "18:00" }]);
-                      }}
-                      className="w-full border rounded px-2.5 py-1.5"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    {shiftItems.map((it, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                        <input
-                          type="date"
-                          value={it.date}
-                          onChange={(e) => {
-                            const copy = [...shiftItems];
-                            copy[idx] = { ...copy[idx], date: e.target.value };
-                            setShiftItems(copy);
-                          }}
-                          className="col-span-5 border rounded px-2 py-1 text-xs"
-                        />
-                        <input
-                          type="time"
-                          value={it.inTime}
-                          onChange={(e) => {
-                            const copy = [...shiftItems];
-                            copy[idx] = { ...copy[idx], inTime: e.target.value };
-                            setShiftItems(copy);
-                          }}
-                          className="col-span-3 border rounded px-1.5 py-1 text-xs"
-                        />
-                        <input
-                          type="time"
-                          value={it.outTime}
-                          onChange={(e) => {
-                            const copy = [...shiftItems];
-                            copy[idx] = { ...copy[idx], outTime: e.target.value };
-                            setShiftItems(copy);
-                          }}
-                          className="col-span-3 border rounded px-1.5 py-1 text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (shiftItems.length > 1) {
-                              setShiftItems(shiftItems.filter((_, i) => i !== idx));
-                            }
-                          }}
-                          className="col-span-1 text-rose-500 text-xs font-bold"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setShiftItems([
-                        ...shiftItems,
-                        { date: `${shiftMonth}-01`, inTime: "09:00", outTime: "18:00" },
-                      ])
-                    }
-                    className="w-full py-1.5 border border-dashed rounded text-xs text-blue-600"
-                  >
-                    {t.addShiftDay}
-                  </button>
-
-                  <input
-                    placeholder={t.shiftNotePlaceholder}
-                    value={shiftNote}
-                    onChange={(e) => setShiftNote(e.target.value)}
-                    className="w-full border rounded px-2.5 py-1.5"
-                  />
-                  <button type="submit" className="w-full py-2 bg-emerald-600 text-white rounded-lg">
-                    {t.submitShift}
-                  </button>
-                </form>
-
-                <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
-                  <div className="font-bold">{t.reqFormTitle}</div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.reqTypeLabel}</div>
-                    <select
-                      value={reqForm.cat}
-                      onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })}
-                      className="w-full border rounded px-2.5 py-1.5 bg-white"
-                    >
-                      <option value="fix">{t.cats.fix}</option>
-                      <option value="comp">{t.cats.comp}</option>
-                      <option value="paid">{t.cats.paid}</option>
-                      <option value="rate">{t.cats.rate}</option>
-                    </select>
-                  </div>
-
-                  {reqForm.cat === "comp" ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.offDateLabel}</div>
-                        <input
-                          type="date"
-                          value={reqForm.offDate}
-                          onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })}
-                          className="w-full border rounded px-2.5 py-1.5"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.makeupDateLabel}</div>
-                        <input
-                          type="date"
-                          value={reqForm.makeupDate}
-                          onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })}
-                          className="w-full border rounded px-2.5 py-1.5"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">
-                        {reqForm.cat === "fix" ? t.fixDateLabel : t.rateDateLabel}
-                      </div>
-                      <input
-                        type="date"
-                        value={reqForm.date}
-                        onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })}
-                        className="w-full border rounded px-2.5 py-1.5"
-                      />
-                    </div>
-                  )}
-
-                  {reqForm.cat === "fix" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.startTimeLabel}</div>
-                        <input
-                          type="time"
-                          value={reqForm.inTime}
-                          onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })}
-                          className="w-full border rounded px-2 py-1.5"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.endTimeLabel}</div>
-                        <input
-                          type="time"
-                          value={reqForm.outTime}
-                          onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })}
-                          className="w-full border rounded px-2 py-1.5"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {reqForm.cat === "rate" && (
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">{t.newRateLabel}</div>
-                      <input
-                        type="number"
-                        value={reqForm.newRate}
-                        onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })}
-                        className="w-full border rounded px-2.5 py-1.5"
-                      />
-                    </div>
-                  )}
-
-                  <input
-                    placeholder={t.reasonPlaceholder}
-                    value={reqForm.reason}
-                    onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })}
-                    className="w-full border rounded px-2.5 py-1.5"
-                  />
-                  <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-lg">
-                    {t.submitReq}
-                  </button>
-                </form>
-
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">{t.mySlips}</div>
-                  {mySlips.length === 0 ? (
-                    <div className="text-xs text-slate-400">{t.noSlips}</div>
-                  ) : (
-                    mySlips.map((s) => (
-                      <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
-                        <div className="flex justify-between font-bold">
-                          <span>
-                            {s.month} (v{s.ver})
-                          </span>
-                          <span>¥{Number(s.total || 0).toLocaleString()}</span>
-                        </div>
-                        <div className="text-xs text-slate-600">
-                          基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}
-                        </div>
-                        {s.conf ? (
-                          <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div>
-                        ) : (
-                          <button
-                            onClick={() => saveDoc("payslips", s.id, { conf: true, confAt: now.full })}
-                            className="w-full py-1.5 bg-emerald-600 text-white rounded text-xs"
-                          >
-                            {t.confirmSlip}
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">{t.myShiftsTitle}</div>
-                  {myShifts.length === 0 ? (
-                    <div className="text-xs text-slate-400">{t.noShifts}</div>
-                  ) : (
-                    myShifts.map((sh) => (
-                      <div key={sh.id} className="text-xs border-b pb-1.5 space-y-0.5">
-                        <div className="font-semibold">
-                          {sh.month}（{sh.items?.length || 0}{t.daysUnit}） · {t.statusLabel}：{t.shiftStatuses[sh.status] || sh.status}
-                        </div>
-                        <div className="font-mono text-slate-500">
-                          {(sh.items || []).map((it) => `${it.date} ${it.inTime}-${it.outTime}`).join(" / ")}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">{t.myRecords}</div>
-                  {myAtts.map((a) => (
-                    <div key={a.id} className="text-xs font-mono border-b pb-1.5">
-                      {a.date} · {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"} ({t.attStatus[a.status] || a.status})
-                    </div>
-                  ))}
-                  {myReqs.map((r) => {
-                    const detail = formatReqDetail(r, t);
-                    return (
-                      <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5 space-y-0.5">
-                        <div>
-                          {t.reqPrefix} [{t.cats[r.cat] || r.cat}] {formatReqSummaryDate(r, t)} · {t.statusLabel}：{t.statuses[r.status] || r.status}
-                        </div>
-                        {detail && <div className="font-mono text-slate-500">{detail}</div>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {portal === "kiosk" && (
-          <div className="max-w-sm mx-auto bg-white p-5 rounded-xl border space-y-3">
-            <div className="font-bold text-center text-base">{t.kiosk}</div>
-            {!bound ? (
-              <div className="space-y-2">
-                <input
-                  placeholder="输入6位授权码 (默认888666)"
-                  value={codeIn}
-                  onChange={(e) => setCodeIn(e.target.value)}
-                  className="w-full border rounded px-3 py-2 font-mono"
-                />
-                <button
-                  onClick={() => setBound(codeIn.trim() === devCode)}
-                  className="w-full py-2 bg-blue-600 text-white rounded-lg"
-                >
-                  绑定此 iPad
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <input
-                  placeholder="工号 (如 F001 / P001)"
-                  value={kNo}
-                  onChange={(e) => setKNo(e.target.value)}
-                  className="w-full border rounded px-3 py-2 font-mono"
-                />
-                <input
-                  type="password"
-                  placeholder="PIN (如 1234)"
-                  value={kPin}
-                  onChange={(e) => setKPin(e.target.value)}
-                  className="w-full border rounded px-3 py-2 font-mono"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => doClock("inTime", t.clockIn)}
-                    className="py-2.5 bg-emerald-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.clockIn}
-                  </button>
-                  <button
-                    onClick={() => doClock("bStart", t.breakStart)}
-                    className="py-2.5 bg-amber-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.breakStart}
-                  </button>
-                  <button
-                    onClick={() => doClock("bEnd", t.breakEnd)}
-                    className="py-2.5 bg-sky-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.breakEnd}
-                  </button>
-                  <button
-                    onClick={() => doClock("outTime", t.clockOut)}
-                    className="py-2.5 bg-blue-600 text-white rounded-lg font-semibold"
-                  >
-                    {t.clockOut}
-                  </button>
-                </div>
-                {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded text-xs">{kMsg}</div>}
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
+                      const code = String(Math.floor(100000
