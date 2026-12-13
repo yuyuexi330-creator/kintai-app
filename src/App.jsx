@@ -73,8 +73,12 @@ const T = {
     makeupDateLabel: "补班日期",
     fixDateLabel: "补卡日期",
     rateDateLabel: "生效日期",
-    startTimeLabel: "开始时间",
-    endTimeLabel: "结束时间",
+    startTimeLabel: "上班时间",
+    endTimeLabel: "下班时间",
+    breakStartLabel: "休息开始",
+    breakEndLabel: "休息结束",
+    offPeriodTitle: "休息日时间段（可独立设置）",
+    makeupPeriodTitle: "补班日时间段（可独立设置）",
     newRateLabel: "新时薪 (円)",
     reasonPlaceholder: "申请原因",
     submitReq: "提交申请",
@@ -159,7 +163,7 @@ const T = {
     cats: { fix: "补卡修改", comp: "调休（休息+补班）", paid: "有薪休假", rate: "时薪变更申请" },
     statuses: { pending: "待审批", approved: "已批准", rejected: "已驳回" },
     shiftStatuses: { pending: "待确认", confirmed: "日程已确认", returned: "已退回" },
-    attStatus: { 正常: "正常", 补卡已批: "补卡已批", "调休(不扣薪)": "调休(不扣薪)", 调休补班: "调休补班", 有薪休假: "有薪休假" },
+    attStatus: { 正常: "正常", 补卡已批: "补卡已批", 调休: "调休", 调休补班: "调休补班", 有薪休假: "有薪休假" },
   },
   ja: {
     title: "勤怠・給与管理システム",
@@ -193,8 +197,12 @@ const T = {
     makeupDateLabel: "振替出勤日（出勤する日）",
     fixDateLabel: "対象日",
     rateDateLabel: "適用日",
-    startTimeLabel: "開始時刻",
-    endTimeLabel: "終了時刻",
+    startTimeLabel: "出勤時刻",
+    endTimeLabel: "退勤時刻",
+    breakStartLabel: "休憩開始",
+    breakEndLabel: "休憩終了",
+    offPeriodTitle: "休日時間帯（個別指定可）",
+    makeupPeriodTitle: "振替出勤時間帯（個別指定可）",
     newRateLabel: "新時給 (円)",
     reasonPlaceholder: "申請理由",
     submitReq: "申請を送信",
@@ -279,7 +287,7 @@ const T = {
     cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", paid: "有給休暇", rate: "時給変更申請" },
     statuses: { pending: "承認待ち", approved: "承認済", rejected: "却下" },
     shiftStatuses: { pending: "確認待ち", confirmed: "日程確定", returned: "差戻し" },
-    attStatus: { 正常: "通常", 补卡已批: "打刻修正済", "调休(不扣薪)": "振替休日", 调休补班: "振替出勤", 有薪休假: "有給休暇" },
+    attStatus: { 正常: "通常", 补卡已批: "打刻修正済", 调休: "振替休日", 调休补班: "振替出勤", 有薪休假: "有給休暇" },
   },
 };
 
@@ -342,7 +350,7 @@ function calcHours(r, empType = "part") {
 }
 
 function calcDayPay(att, emp) {
-  if (!emp || (att.status || "").includes("调休(不扣薪)")) return 0;
+  if (!emp) return 0;
   const c = calcHours(att, emp.type);
   if (emp.type === "full") return 0;
   const rate = Number(emp.rate || 0);
@@ -359,6 +367,13 @@ function suggestNextNo(type, existingEmps) {
   return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, "0")}`;
 }
 
+function formatPeriodText(inTime, outTime, bStart, bEnd) {
+  if (!inTime && !outTime) return "";
+  const base = `${inTime || "-"}~${outTime || "-"}`;
+  const brk = bStart && bEnd ? ` 休${bStart}~${bEnd}` : "";
+  return `${base}${brk}`;
+}
+
 function formatReqSummaryDate(r, t) {
   if (r.cat === "comp") return `${t.offDayShort}: ${r.offDate || r.date || "-"} / ${t.makeupDayShort}: ${r.makeupDate || "-"}`;
   return r.date || "-";
@@ -366,8 +381,15 @@ function formatReqSummaryDate(r, t) {
 
 function formatReqDetail(r, t) {
   const parts = [];
-  if (r.cat === "fix" && (r.inTime || r.outTime)) parts.push(`${t.periodLabel}: ${r.inTime || "-"} ~ ${r.outTime || "-"}`);
-  if (r.cat === "comp") { parts.push(`${t.offDayShort}: ${r.offDate || r.date || "-"}`); parts.push(`${t.makeupDayShort}: ${r.makeupDate || "-"}`); }
+  if (r.cat === "fix" && (r.inTime || r.outTime || r.bStart || r.bEnd)) {
+    parts.push(`${t.periodLabel}: ${formatPeriodText(r.inTime, r.outTime, r.bStart, r.bEnd)}`);
+  }
+  if (r.cat === "comp") {
+    const offP = formatPeriodText(r.offInTime, r.offOutTime, r.offBStart, r.offBEnd);
+    const mkP = formatPeriodText(r.makeupInTime || r.inTime, r.makeupOutTime || r.outTime, r.makeupBStart || r.bStart, r.makeupBEnd || r.bEnd);
+    parts.push(`${t.offDayShort}: ${r.offDate || r.date || "-"}${offP ? ` (${offP})` : ""}`);
+    parts.push(`${t.makeupDayShort}: ${r.makeupDate || "-"}${mkP ? ` (${mkP})` : ""}`);
+  }
   if (r.cat === "rate" && r.newRate) parts.push(`${t.newRateShort}: ¥${r.newRate}`);
   if (r.reason) parts.push(`${t.reasonShort}: ${r.reason}`);
   return parts.join(" · ");
@@ -504,13 +526,43 @@ function writeLocalJson(key, value) {
   const [kPin, setKPin] = useState("1234");
   const [kMsg, setKMsg] = useState("");
   const [codeIn, setCodeIn] = useState("");
-  const [manualAttForm, setManualAttForm] = useState({ open: false, no: "", date: jstNow().date, inTime: "09:00", outTime: "18:00", status: "正常" });
-  const [reqForm, setReqForm] = useState({ cat: "fix", date: jstNow().date, offDate: jstNow().date, makeupDate: jstNow().date, inTime: "09:00", outTime: "18:00", newRate: 1350, reason: "" });
+  const [manualAttForm, setManualAttForm] = useState({
+    open: false,
+    no: "",
+    date: jstNow().date,
+    inTime: "09:00",
+    bStart: "12:00",
+    bEnd: "13:00",
+    outTime: "18:00",
+    status: "正常",
+  });
+  const [reqForm, setReqForm] = useState({
+    cat: "fix",
+    date: jstNow().date,
+    offDate: jstNow().date,
+    makeupDate: jstNow().date,
+    inTime: "09:00",
+    bStart: "12:00",
+    bEnd: "13:00",
+    outTime: "18:00",
+    offInTime: "09:00",
+    offBStart: "12:00",
+    offBEnd: "13:00",
+    offOutTime: "18:00",
+    makeupInTime: "09:00",
+    makeupBStart: "12:00",
+    makeupBEnd: "13:00",
+    makeupOutTime: "18:00",
+    newRate: 1350,
+    reason: "",
+  });
   const [shiftMonth, setShiftMonth] = useState(jstNow().nextMonth);
   const [shiftMap, setShiftMap] = useState({});
   const [selectedCalDate, setSelectedCalDate] = useState("");
   const [presetDays, setPresetDays] = useState([1, 2, 3, 4, 5]);
   const [presetIn, setPresetIn] = useState("09:00");
+  const [presetBStart, setPresetBStart] = useState("12:00");
+  const [presetBEnd, setPresetBEnd] = useState("13:00");
   const [presetOut, setPresetOut] = useState("18:00");
   const [shiftNote, setShiftNote] = useState("");
   const [commForm, setCommForm] = useState({ month: jstNow().month, amount: 6000, route: "" });
@@ -721,8 +773,8 @@ function writeLocalJson(key, value) {
         no: manualAttForm.no,
         name: target?.name || manualAttForm.no,
         inTime: manualAttForm.inTime || "",
-        bStart: target?.type === "full" ? "12:00" : "",
-        bEnd: target?.type === "full" ? "13:00" : "",
+        bStart: manualAttForm.bStart || "",
+        bEnd: manualAttForm.bEnd || "",
         outTime: manualAttForm.outTime || "",
         status: manualAttForm.status || "正常",
       });
@@ -787,7 +839,14 @@ function writeLocalJson(key, value) {
   const applyPresetToMonth = () => {
     const nextMap = {};
     buildMonthGrid(shiftMonth).forEach((cell) => {
-      if (cell && presetDays.includes(cell.dow)) nextMap[cell.date] = { inTime: presetIn, outTime: presetOut };
+      if (cell && presetDays.includes(cell.dow)) {
+        nextMap[cell.date] = {
+          inTime: presetIn,
+          bStart: presetBStart,
+          bEnd: presetBEnd,
+          outTime: presetOut,
+        };
+      }
     });
     setShiftMap(nextMap);
     setSelectedCalDate(Object.keys(nextMap).sort()[0] || "");
@@ -797,13 +856,22 @@ function writeLocalJson(key, value) {
   const loadSavedShiftTemplate = () => {
     const tpl = readLocalJson(SHIFT_TEMPLATE_KEY, null);
     if (!tpl) return notify("暂无已保存的排班模板", "err");
+    const bStart = tpl.presetBStart ?? "12:00";
+    const bEnd = tpl.presetBEnd ?? "13:00";
     setPresetDays(Array.isArray(tpl.presetDays) ? tpl.presetDays : [1, 2, 3, 4, 5]);
     setPresetIn(tpl.presetIn || "09:00");
+    setPresetBStart(bStart);
+    setPresetBEnd(bEnd);
     setPresetOut(tpl.presetOut || "18:00");
     const nextMap = {};
     buildMonthGrid(shiftMonth).forEach((cell) => {
       if (cell && (tpl.presetDays || []).includes(cell.dow)) {
-        nextMap[cell.date] = { inTime: tpl.presetIn || "09:00", outTime: tpl.presetOut || "18:00" };
+        nextMap[cell.date] = {
+          inTime: tpl.presetIn || "09:00",
+          bStart,
+          bEnd,
+          outTime: tpl.presetOut || "18:00",
+        };
       }
     });
     setShiftMap(nextMap);
@@ -823,7 +891,12 @@ function writeLocalJson(key, value) {
       const dayPart = (it.date || "").slice(7);
       const candidate = `${targetPrefix}${dayPart}`;
       if (monthGrid.some((c) => c && c.date === candidate)) {
-        nextMap[candidate] = { inTime: it.inTime || presetIn, outTime: it.outTime || presetOut };
+        nextMap[candidate] = {
+          inTime: it.inTime || presetIn,
+          bStart: it.bStart ?? presetBStart,
+          bEnd: it.bEnd ?? presetBEnd,
+          outTime: it.outTime || presetOut,
+        };
       }
     });
     setShiftMap(nextMap);
@@ -833,7 +906,19 @@ function writeLocalJson(key, value) {
 
   const toggleCalendarDay = (dateStr) => {
     setSelectedCalDate(dateStr);
-    setShiftMap((prev) => (prev[dateStr] ? prev : { ...prev, [dateStr]: { inTime: presetIn, outTime: presetOut } }));
+    setShiftMap((prev) =>
+      prev[dateStr]
+        ? prev
+        : {
+            ...prev,
+            [dateStr]: {
+              inTime: presetIn,
+              bStart: presetBStart,
+              bEnd: presetBEnd,
+              outTime: presetOut,
+            },
+          }
+    );
   };
 
   const removeCalendarDay = (dateStr) => {
@@ -848,10 +933,16 @@ function writeLocalJson(key, value) {
     if (!dates.length) return;
     await runAction("submitShift", async () => {
       const id = `S_${shiftMonth}_${myEmp.no}_${Date.now()}`;
-      writeLocalJson(SHIFT_TEMPLATE_KEY, { presetDays, presetIn, presetOut });
+      writeLocalJson(SHIFT_TEMPLATE_KEY, { presetDays, presetIn, presetBStart, presetBEnd, presetOut });
       await saveDoc("shifts", id, {
         id, month: shiftMonth, no: myEmp.no, name: myEmp.name,
-        items: dates.map((d) => ({ date: d, inTime: shiftMap[d].inTime, outTime: shiftMap[d].outTime })),
+        items: dates.map((d) => ({
+          date: d,
+          inTime: shiftMap[d].inTime,
+          bStart: shiftMap[d].bStart || "",
+          bEnd: shiftMap[d].bEnd || "",
+          outTime: shiftMap[d].outTime,
+        })),
         note: shiftNote.trim(), status: "pending", createdAt: now.full,
       });
       setShiftNote("");
@@ -948,7 +1039,7 @@ function writeLocalJson(key, value) {
       const targetDate = reqForm.cat === "comp" ? reqForm.offDate : reqForm.date;
       const id = `R${Date.now()}`;
       await saveDoc("requests", id, { id, no: myEmp.no, name: myEmp.name, ...reqForm, date: targetDate, status: "pending" });
-      setReqForm({ ...reqForm, reason: "" });
+      setReqForm((prev) => ({ ...prev, reason: "" }));
       notify(t.reqSubmitted);
     });
   };
@@ -962,13 +1053,69 @@ function writeLocalJson(key, value) {
         return;
       }
       if (r.cat === "fix") {
-        await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime, bStart: "", bEnd: "", outTime: r.outTime, status: "补卡已批" });
+        await saveDoc("attendance", `${r.date}-${r.no}`, {
+          id: `${r.date}-${r.no}`,
+          date: r.date,
+          month: r.date.slice(0, 7),
+          no: r.no,
+          name: r.name,
+          inTime: r.inTime || "",
+          bStart: r.bStart || "",
+          bEnd: r.bEnd || "",
+          outTime: r.outTime || "",
+          status: "补卡已批",
+        });
       } else if (r.cat === "comp") {
         const offD = r.offDate || r.date;
-        if (offD) await saveDoc("attendance", `${offD}-${r.no}`, { id: `${offD}-${r.no}`, date: offD, month: offD.slice(0, 7), no: r.no, name: r.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "调休(不扣薪)" });
-        if (r.makeupDate) await saveDoc("attendance", `${r.makeupDate}-${r.no}`, { id: `${r.makeupDate}-${r.no}`, date: r.makeupDate, month: r.makeupDate.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime || "09:00", bStart: "", bEnd: "", outTime: r.outTime || "18:00", status: "调休补班" });
+        const offIn = r.offInTime ?? "";
+        const offOut = r.offOutTime ?? "";
+        const offBs = r.offBStart ?? "";
+        const offBe = r.offBEnd ?? "";
+        if (offD) {
+          await saveDoc("attendance", `${offD}-${r.no}`, {
+            id: `${offD}-${r.no}`,
+            date: offD,
+            month: offD.slice(0, 7),
+            no: r.no,
+            name: r.name,
+            inTime: offIn,
+            bStart: offBs,
+            bEnd: offBe,
+            outTime: offOut,
+            status: "调休",
+          });
+        }
+        const mkIn = r.makeupInTime ?? r.inTime ?? "09:00";
+        const mkOut = r.makeupOutTime ?? r.outTime ?? "18:00";
+        const mkBs = r.makeupBStart ?? r.bStart ?? "";
+        const mkBe = r.makeupBEnd ?? r.bEnd ?? "";
+        if (r.makeupDate) {
+          await saveDoc("attendance", `${r.makeupDate}-${r.no}`, {
+            id: `${r.makeupDate}-${r.no}`,
+            date: r.makeupDate,
+            month: r.makeupDate.slice(0, 7),
+            no: r.no,
+            name: r.name,
+            inTime: mkIn,
+            bStart: mkBs,
+            bEnd: mkBe,
+            outTime: mkOut,
+            status: "调休补班",
+          });
+        }
       } else if (r.cat === "paid") {
-        await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "18:00", status: "有薪休假" });
+        await saveDoc("attendance", `${r.date}-${r.no}`, {
+          id: `${r.date}-${r.no}`,
+          date: r.date,
+          month: r.date.slice(0, 7),
+          no: r.no,
+          name: r.name,
+          inTime: "09:00",
+          bStart: "12:00",
+          bEnd: "13:00",
+          outTime: "18:00",
+          status: "有薪休假",
+        });
       } else if (r.cat === "rate") {
         await saveDoc("employees", r.no, { rate: +r.newRate });
       }
@@ -982,7 +1129,7 @@ function writeLocalJson(key, value) {
       const m = filterMonth || now.month;
       const activeEmps = emps.filter((e) => e.active !== false);
       for (const e of activeEmps) {
-        const myAtt = atts.filter((a) => a.no === e.no && a.month === m && !(a.status || "").includes("调休(不扣薪)"));
+        const myAtt = atts.filter((a) => a.no === e.no && a.month === m);
         let wh = 0, oth = 0, nh = 0;
         myAtt.forEach((a) => { const c = calcHours(a, e.type); wh += c.work; oth += c.ot; nh += c.night; });
         const approvedComm = commClaims
@@ -1075,7 +1222,6 @@ function writeLocalJson(key, value) {
   }const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
   const myMonthAtts = myAtts.filter((a) => a.month === now.month);
   const myMonthHours = +myMonthAtts
-    .filter((a) => !(a.status || "").includes("调休(不扣薪)"))
     .reduce((sum, a) => sum + calcHours(a, myEmp?.type).work, 0)
     .toFixed(2);
   const myMonthPay = myEmp
@@ -1177,8 +1323,24 @@ function writeLocalJson(key, value) {
             </select>
             <input type="date" value={manualAttForm.date} onChange={(e) => setManualAttForm((prev) => ({ ...prev, date: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
             <div className="grid grid-cols-2 gap-2">
-              <input type="time" value={manualAttForm.inTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, inTime: e.target.value }))} className="border rounded px-2.5 py-1.5" />
-              <input type="time" value={manualAttForm.outTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, outTime: e.target.value }))} className="border rounded px-2.5 py-1.5" />
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                <input type="time" value={manualAttForm.inTime || ""} onChange={(e) => setManualAttForm((prev) => ({ ...prev, inTime: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                <input type="time" value={manualAttForm.outTime || ""} onChange={(e) => setManualAttForm((prev) => ({ ...prev, outTime: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                <input type="time" value={manualAttForm.bStart || ""} onChange={(e) => setManualAttForm((prev) => ({ ...prev, bStart: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                <input type="time" value={manualAttForm.bEnd || ""} onChange={(e) => setManualAttForm((prev) => ({ ...prev, bEnd: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
             </div>
             <select value={manualAttForm.status} onChange={(e) => setManualAttForm((prev) => ({ ...prev, status: e.target.value }))} className="w-full border rounded px-2.5 py-1.5 bg-white">
               {Object.keys(t.attStatus).map((k) => <option key={k} value={k}>{t.attStatus[k]}</option>)}
@@ -1245,7 +1407,12 @@ function writeLocalJson(key, value) {
                     <div className="space-y-1">
                       <div><strong>{sh.no} {sh.name}</strong> · {sh.month}（{sh.items?.length || 0}{t.daysUnit}）</div>
                       <div className="flex flex-wrap gap-1 text-xs font-mono text-slate-700">
-                        {(sh.items || []).map((it, idx) => <span key={idx} className="px-2 py-0.5 bg-slate-100 rounded">{it.date.slice(5)} {it.inTime}-{it.outTime}</span>)}
+                        {(sh.items || []).map((it, idx) => (
+                          <span key={idx} className="px-2 py-0.5 bg-slate-100 rounded">
+                            {it.date.slice(5)} {it.inTime}-{it.outTime}
+                            {it.bStart && it.bEnd ? ` (休${it.bStart}-${it.bEnd})` : ""}
+                          </span>
+                        ))}
                       </div>
                       {sh.note && <div className="text-xs text-slate-500">{t.reasonShort}: {sh.note}</div>}
                     </div>
@@ -1303,8 +1470,30 @@ function writeLocalJson(key, value) {
                       <div key={a.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
                         <span>{a.date} · <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})</span>
                         <div className="flex items-center gap-3">
-                          <span className="font-mono text-xs">{t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"} | {t.actualWork}:{c.work}h {t.overtime}:{c.ot}h {t.nightWork}:{c.night}h</span>
-                          <button type="button" onClick={() => setManualAttForm({ open: true, no: a.no, date: a.date, inTime: a.inTime || "09:00", outTime: a.outTime || "18:00", status: a.status || "正常" })} className="text-xs px-2 py-0.5 border rounded">修改</button>
+                          <span className="font-mono text-xs">
+                            {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"}
+                            {a.bStart && a.bEnd ? ` 休:${a.bStart}~${a.bEnd}` : ""}
+                            {" | "}
+                            {t.actualWork}:{c.work}h {t.overtime}:{c.ot}h {t.nightWork}:{c.night}h
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManualAttForm({
+                                open: true,
+                                no: a.no,
+                                date: a.date,
+                                inTime: a.inTime || "09:00",
+                                bStart: a.bStart || "",
+                                bEnd: a.bEnd || "",
+                                outTime: a.outTime || "18:00",
+                                status: a.status || "正常",
+                              })
+                            }
+                            className="text-xs px-2 py-0.5 border rounded"
+                          >
+                            修改
+                          </button>
                         </div>
                       </div>
                     );
@@ -1525,7 +1714,10 @@ function writeLocalJson(key, value) {
                           <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 border flex justify-between items-center gap-2">
                             <div className="space-y-0.5">
                               <div className="font-semibold text-xs">{a.date} · <span className="text-slate-500">{t.attStatus[a.status] || a.status}</span></div>
-                              <div className="text-[11px] font-mono text-slate-500">{t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}</div>
+                              <div className="text-[11px] font-mono text-slate-500">
+                                {t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}
+                                {a.bStart && a.bEnd ? ` (${t.breakStartLabel} ${a.bStart}~${a.bEnd})` : ""}
+                              </div>
                             </div>
                             <div className="text-right font-mono">
                               <div className="text-xs font-bold text-slate-800">{c.work}h</div>
@@ -1560,8 +1752,24 @@ function writeLocalJson(key, value) {
                           })}
                         </div>
                         <div className="grid grid-cols-2 gap-2">
-                          <input type="time" value={presetIn} onChange={(e) => setPresetIn(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
-                          <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                            <input type="time" value={presetIn} onChange={(e) => setPresetIn(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                            <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                            <input type="time" value={presetBStart} onChange={(e) => setPresetBStart(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                            <input type="time" value={presetBEnd} onChange={(e) => setPresetBEnd(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           <button type="button" onClick={applyPresetToMonth} className={`flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium ${btnPress}`}>{t.applyPresetBtn}</button>
@@ -1596,8 +1804,24 @@ function writeLocalJson(key, value) {
                             <button type="button" onClick={() => removeCalendarDay(selectedCalDate)} className="text-rose-600 underline">{t.removeDayBtn}</button>
                           </div>
                           <div className="grid grid-cols-2 gap-2">
-                            <input type="time" value={shiftMap[selectedCalDate].inTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], inTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white" />
-                            <input type="time" value={shiftMap[selectedCalDate].outTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], outTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white" />
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].inTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], inTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].outTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], outTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].bStart || ""} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], bStart: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].bEnd || ""} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], bEnd: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
                           </div>
                         </div>
                       )}
@@ -1612,7 +1836,9 @@ function writeLocalJson(key, value) {
                       {myShifts.length === 0 ? <div className="text-xs text-slate-400">{t.noShifts}</div> : myShifts.map((sh) => (
                         <div key={sh.id} className="text-xs border-b pb-1.5 space-y-0.5">
                           <div className="font-semibold">{sh.month}（{sh.items?.length || 0}{t.daysUnit}） · {t.statusLabel}：{t.shiftStatuses[sh.status] || sh.status}</div>
-                          <div className="font-mono text-slate-500">{(sh.items || []).map((it) => `${it.date.slice(5)} ${it.inTime}-${it.outTime}`).join(" / ")}</div>
+                          <div className="font-mono text-slate-500">
+                            {(sh.items || []).map((it) => `${it.date.slice(5)} ${it.inTime}-${it.outTime}${it.bStart && it.bEnd ? `(休${it.bStart}-${it.bEnd})` : ""}`).join(" / ")}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1691,14 +1917,61 @@ function writeLocalJson(key, value) {
                         </select>
                       </div>
                       {reqForm.cat === "comp" ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div className="space-y-1">
-                            <div className="text-xs text-slate-500">{t.offDateLabel}</div>
-                            <input type="date" value={reqForm.offDate} onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        <div className="space-y-2.5">
+                          <div className="p-2.5 bg-slate-50 rounded-xl border space-y-2">
+                            <div className="text-xs font-semibold text-slate-700">{t.offPeriodTitle}</div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.offDateLabel}</div>
+                              <input type="date" value={reqForm.offDate} onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                                <input type="time" value={reqForm.offInTime} onChange={(e) => setReqForm({ ...reqForm, offInTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                                <input type="time" value={reqForm.offOutTime} onChange={(e) => setReqForm({ ...reqForm, offOutTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                                <input type="time" value={reqForm.offBStart} onChange={(e) => setReqForm({ ...reqForm, offBStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                                <input type="time" value={reqForm.offBEnd} onChange={(e) => setReqForm({ ...reqForm, offBEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
                           </div>
-                          <div className="space-y-1">
-                            <div className="text-xs text-slate-500">{t.makeupDateLabel}</div>
-                            <input type="date" value={reqForm.makeupDate} onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+
+                          <div className="p-2.5 bg-blue-50/60 rounded-xl border border-blue-200 space-y-2">
+                            <div className="text-xs font-semibold text-blue-900">{t.makeupPeriodTitle}</div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.makeupDateLabel}</div>
+                              <input type="date" value={reqForm.makeupDate} onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                                <input type="time" value={reqForm.makeupInTime} onChange={(e) => setReqForm({ ...reqForm, makeupInTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                                <input type="time" value={reqForm.makeupOutTime} onChange={(e) => setReqForm({ ...reqForm, makeupOutTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                                <input type="time" value={reqForm.makeupBStart} onChange={(e) => setReqForm({ ...reqForm, makeupBStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                                <input type="time" value={reqForm.makeupBEnd} onChange={(e) => setReqForm({ ...reqForm, makeupBEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
                           </div>
                         </div>
                       ) : (
@@ -1708,14 +1981,26 @@ function writeLocalJson(key, value) {
                         </div>
                       )}
                       {reqForm.cat === "fix" && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="space-y-1">
-                            <div className="text-xs text-slate-500">{t.startTimeLabel}</div>
-                            <input type="time" value={reqForm.inTime} onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        <div className="space-y-2 p-2.5 bg-slate-50 rounded-xl border">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                              <input type="time" value={reqForm.inTime} onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                              <input type="time" value={reqForm.outTime} onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
                           </div>
-                          <div className="space-y-1">
-                            <div className="text-xs text-slate-500">{t.endTimeLabel}</div>
-                            <input type="time" value={reqForm.outTime} onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                              <input type="time" value={reqForm.bStart} onChange={(e) => setReqForm({ ...reqForm, bStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                              <input type="time" value={reqForm.bEnd} onChange={(e) => setReqForm({ ...reqForm, bEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
                           </div>
                         </div>
                       )}
@@ -1794,4 +2079,4 @@ function writeLocalJson(key, value) {
       </main>
     </div>
   );
-}
+                                                                                                         }
