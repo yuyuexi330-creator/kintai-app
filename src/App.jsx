@@ -45,7 +45,7 @@ const T = {
     title: "员工考勤与工资管理系统",
     admin: "管理员后台",
     emp: "员工个人端",
-    kiosk: "iPad 打卡终端",
+    kiosk: "打卡终端",
     demo: "一键初始化测试数据",
     attCsv: "导出考勤 CSV",
     csv: "导出工资 CSV",
@@ -56,7 +56,7 @@ const T = {
     reqTab: "申请审批",
     payTab: "工资结算",
     noticeTab: "截止日与通知",
-    devTab: "iPad 授权",
+    devTab: "终端授权",
     empSubAtt: "考勤与明细",
     empSubShift: "下月排班",
     empSubComm: "交通费凭证",
@@ -67,6 +67,12 @@ const T = {
     breakStart: "开始休息",
     breakEnd: "结束休息",
     clockOut: "下班打卡",
+    selectEmpHint: "点击选择员工（无需手动输入工号）",
+    pinLabel: "输入 PIN 码",
+    onDutyTitle: "正在上班中",
+    onDutyEmpty: "当前暂无正在上班的员工",
+    onBreakBadge: "休息中",
+    workingBadge: "出勤中",
     reqFormTitle: "提交补卡 / 请假 / 调休 / 调薪申请",
     reqTypeLabel: "申请类型",
     offDateLabel: "休息日期",
@@ -169,7 +175,7 @@ const T = {
     title: "勤怠・給与管理システム",
     admin: "管理者画面",
     emp: "従業員マイページ",
-    kiosk: "iPad 打刻端末",
+    kiosk: "打刻端末",
     demo: "テストデータ初期化",
     attCsv: "勤怠 CSV 出力",
     csv: "給与 CSV 出力",
@@ -180,7 +186,7 @@ const T = {
     reqTab: "申請承認",
     payTab: "給与計算",
     noticeTab: "締切・通知",
-    devTab: "iPad 認証",
+    devTab: "端末認証",
     empSubAtt: "勤怠・明細",
     empSubShift: "来月シフト",
     empSubComm: "交通費証憑",
@@ -191,6 +197,12 @@ const T = {
     breakStart: "休憩開始",
     breakEnd: "休憩終了",
     clockOut: "退勤",
+    selectEmpHint: "社員をタップして選択（社員番号の手入力不要）",
+    pinLabel: "PINコード入力",
+    onDutyTitle: "現在出勤中",
+    onDutyEmpty: "現在出勤中の社員はいません",
+    onBreakBadge: "休憩中",
+    workingBadge: "勤務中",
     reqFormTitle: "打刻修正 / 休暇 / 振替休日 / 時給変更申請",
     reqTypeLabel: "申請種別",
     offDateLabel: "休日（休む日）",
@@ -522,8 +534,8 @@ function writeLocalJson(key, value) {
   const [noTouched, setNoTouched] = useState(false);
   const [bindNo, setBindNo] = useState("");
   const [bindPin, setBindPin] = useState("");
-  const [kNo, setKNo] = useState("F001");
-  const [kPin, setKPin] = useState("1234");
+  const [kNo, setKNo] = useState("");
+  const [kPin, setKPin] = useState("");
   const [kMsg, setKMsg] = useState("");
   const [codeIn, setCodeIn] = useState("");
   const [manualAttForm, setManualAttForm] = useState({
@@ -581,6 +593,13 @@ function writeLocalJson(key, value) {
 
   useEffect(() => { const id = setInterval(() => setNow(jstNow()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (!noTouched) setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, emps) })); }, [emps, formEmp.type, noTouched]);
+
+  useEffect(() => {
+    const activeEmps = emps.filter((e) => e.active !== false);
+    if (activeEmps.length > 0 && !activeEmps.some((e) => e.no === kNo)) {
+      setKNo(activeEmps[0].no);
+    }
+  }, [emps, kNo]);
 
   useEffect(() => {
     try {
@@ -642,8 +661,11 @@ function writeLocalJson(key, value) {
 
     const u7 = onSnapshot(collection(db, `${base}/notices`), (snap) => setNotices(sortDesc(snap)));
 
-    if (isAdmin) {
+    if (isAdmin || isKioskLockedMode) {
       const u2 = onSnapshot(collection(db, `${base}/attendance`), (snap) => setAtts(sortDesc(snap)));
+      if (!isAdmin) {
+        return () => { u1(); u2(); u7(); u8(); u9(); };
+      }
       const u3 = onSnapshot(collection(db, `${base}/requests`), (snap) => setReqs(sortDesc(snap)));
       const u4 = onSnapshot(collection(db, `${base}/shifts`), (snap) => setShifts(sortDesc(snap)));
       const u5 = onSnapshot(collection(db, `${base}/commute_claims`), (snap) => setCommClaims(sortDesc(snap)));
@@ -655,7 +677,7 @@ function writeLocalJson(key, value) {
   }, [db, user, isAdmin, isKioskLockedMode]);
 
   useEffect(() => {
-    if (!db || !user || isAdmin || !myEmp?.no) return;
+    if (!db || !user || isAdmin || isKioskLockedMode || !myEmp?.no) return;
     const base = `artifacts/${APP_ID}/public/data`;
     const sortDesc = (d) => d.docs.map((x) => x.data()).sort((a, b) => (b.id || "").localeCompare(a.id || ""));
     const u2 = onSnapshot(query(collection(db, `${base}/attendance`), where("no", "==", myEmp.no)), (snap) => setAtts(sortDesc(snap)));
@@ -664,7 +686,7 @@ function writeLocalJson(key, value) {
     const u5 = onSnapshot(query(collection(db, `${base}/commute_claims`), where("no", "==", myEmp.no)), (snap) => setCommClaims(sortDesc(snap)));
     const u6 = onSnapshot(query(collection(db, `${base}/payslips`), where("no", "==", myEmp.no)), (snap) => setSlips(snap.docs.map((d) => d.data())));
     return () => { u2(); u3(); u4(); u5(); u6(); };
-  }, [db, user, isAdmin, myEmp?.no]);
+  }, [db, user, isAdmin, isKioskLockedMode, myEmp?.no]);
 
   const handleEmailAuth = async (e) => {
     e.preventDefault(); setAuthError("");
@@ -813,23 +835,29 @@ function writeLocalJson(key, value) {
         setKMsg("设备未授权");
         return notify("设备未授权", "err");
       }
-      const emp = emps.find((x) => x.active && (x.no || "").toUpperCase() === kNo.trim().toUpperCase() && x.pin === kPin.trim());
+      const emp = emps.find((x) => x.active !== false && (x.no || "").toUpperCase() === kNo.trim().toUpperCase() && x.pin === kPin.trim());
       if (!emp) {
-        setKMsg("工号或 PIN 错误");
-        return notify("工号或 PIN 错误", "err");
+        setKMsg("请选择员工并输入正确的 PIN 码");
+        return notify("请选择员工并输入正确的 PIN 码", "err");
       }
       const id = `${now.date}-${emp.no}`;
       const cur = atts.find((a) => a.id === id) || {
         id, date: now.date, month: now.month, no: emp.no, name: emp.name,
-        inTime: "", bStart: emp.type === "full" ? "12:00" : "", bEnd: emp.type === "full" ? "13:00" : "",
+        inTime: "", bStart: "", bEnd: "",
         outTime: "", status: "正常",
       };
+      if (field !== "inTime" && !cur.inTime) {
+        const msg = `${emp.name} 今日尚未上班打卡`;
+        setKMsg(msg);
+        return notify(msg, "err");
+      }
       if (cur[field]) {
         const msg = `今日已打过「${label}」(${cur[field]})`;
         setKMsg(msg);
         return notify(msg, "err");
       }
       await saveDoc("attendance", id, { ...cur, [field]: now.time });
+      setKPin("");
       const okMsg = `✓ 打卡成功：${emp.name} ${label} ${now.time}`;
       setKMsg(okMsg);
       notify(okMsg);
@@ -1252,6 +1280,22 @@ function writeLocalJson(key, value) {
   const isPayOverdue = now.dayNum > payDeadlineDay;
   const isShiftOverdue = now.dayNum > shiftDeadlineDay;
 
+  const activeEmps = emps.filter((e) => e.active !== false);
+  const todayAtts = atts.filter((a) => a.date === now.date);
+  const workingList = todayAtts
+    .filter((a) => a.inTime && !a.outTime)
+    .map((a) => {
+      const emp = emps.find((x) => x.no === a.no);
+      const onBreak = Boolean(a.bStart && !a.bEnd);
+      return {
+        no: a.no,
+        name: emp?.name || a.name || a.no,
+        inTime: a.inTime,
+        bStart: a.bStart,
+        onBreak,
+      };
+    });
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 text-sm">
       <header className="bg-white border-b p-3 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30">
@@ -1589,9 +1633,9 @@ function writeLocalJson(key, value) {
 
             {tab === "devTab" && (
               <div className="bg-white p-4 rounded-xl border space-y-2.5">
-                <div>当前 iPad 授权码： <strong className="text-lg font-mono text-blue-600">{devCode}</strong></div>
+                <div>当前终端授权码： <strong className="text-lg font-mono text-blue-600">{devCode}</strong></div>
                 <div className="text-xs text-slate-500">
-                  独立打卡终端专用网址（iPad 收藏此链接即可，完全屏蔽管理员和员工后台）：
+                  独立打卡终端专用网址（任意设备收藏此链接即可，完全屏蔽管理员和员工后台）：
                   <div className="mt-1 p-2 bg-slate-50 border rounded font-mono text-slate-800 break-all">
                     {typeof window !== "undefined" ? `${window.location.origin}/?mode=kiosk` : "/?mode=kiosk"}
                   </div>
@@ -2054,29 +2098,130 @@ function writeLocalJson(key, value) {
         )}
 
         {(isKioskLockedMode || (portal === "kiosk" && isAdmin)) && (
-          <div className="max-w-sm mx-auto bg-white p-5 rounded-xl border space-y-3">
-            <div className="font-bold text-center text-base">{t.kiosk}</div>
-            {!bound ? (
-              <div className="space-y-2">
-                <input placeholder="输入6位授权码 (默认888666)" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
-                <button onClick={() => { const ok = codeIn.trim() === devCode; setBound(ok); if (ok) { try { window.localStorage.setItem(KIOSK_STORAGE_KEY, devCode); } catch {} } notify(ok ? "✓ 已绑定此 iPad" : "授权码错误", ok ? "ok" : "err"); }} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>绑定此 iPad</button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <input placeholder="工号 (如 F001 / P001)" value={kNo} onChange={(e) => setKNo(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
-                <input type="password" placeholder="PIN (如 1234)" value={kPin} onChange={(e) => setKPin(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
-                <div className="grid grid-cols-2 gap-2">
-                  <button disabled={Boolean(busyKey)} onClick={() => doClock("inTime", t.clockIn)} className={`py-2.5 bg-emerald-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_inTime" ? t.submitting : t.clockIn}</button>
-                  <button disabled={Boolean(busyKey)} onClick={() => doClock("bStart", t.breakStart)} className={`py-2.5 bg-amber-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_bStart" ? t.submitting : t.breakStart}</button>
-                  <button disabled={Boolean(busyKey)} onClick={() => doClock("bEnd", t.breakEnd)} className={`py-2.5 bg-sky-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_bEnd" ? t.submitting : t.breakEnd}</button>
-                  <button disabled={Boolean(busyKey)} onClick={() => doClock("outTime", t.clockOut)} className={`py-2.5 bg-blue-600 text-white rounded-lg font-semibold ${btnPress}`}>{busyKey === "clock_outTime" ? t.submitting : t.clockOut}</button>
+          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+            <div className="md:col-span-7 bg-white p-5 rounded-xl border space-y-4">
+              <div className="font-bold text-center text-base">{t.kiosk}</div>
+              {!bound ? (
+                <div className="space-y-2 max-w-sm mx-auto">
+                  <input placeholder="输入6位授权码 (默认888666)" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
+                  <button onClick={() => { const ok = codeIn.trim() === devCode; setBound(ok); if (ok) { try { window.localStorage.setItem(KIOSK_STORAGE_KEY, devCode); } catch {} } notify(ok ? "✓ 已绑定此设备" : "授权码错误", ok ? "ok" : "err"); }} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>绑定此设备</button>
                 </div>
-                {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded text-xs font-medium">{kMsg}</div>}
+              ) : (
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-600">{t.selectEmpHint}</div>
+                    {activeEmps.length === 0 ? (
+                      <div className="p-3 rounded-lg bg-slate-50 border text-xs text-slate-400">暂无在职员工</div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-52 overflow-y-auto p-1">
+                        {activeEmps.map((emp) => {
+                          const selected = kNo === emp.no;
+                          const rec = todayAtts.find((a) => a.no === emp.no);
+                          const isWorking = Boolean(rec?.inTime && !rec?.outTime);
+                          return (
+                            <button
+                              key={emp.no}
+                              type="button"
+                              onClick={() => { setKNo(emp.no); setKMsg(""); }}
+                              className={`p-2.5 rounded-xl border text-left transition ${btnPress} ${
+                                selected
+                                  ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                                  : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-xs font-bold">{emp.no}</span>
+                                {isWorking && (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
+                                    selected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-700"
+                                  }`}>
+                                    {t.workingBadge}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-semibold text-sm truncate mt-0.5">{emp.name}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-xs font-semibold text-slate-600">
+                      {t.pinLabel}{kNo ? `（${kNo} ${activeEmps.find((x) => x.no === kNo)?.name || ""}）` : ""}
+                    </div>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      placeholder="输入 PIN 码 (如 1234)"
+                      value={kPin}
+                      onChange={(e) => setKPin(e.target.value)}
+                      className="w-full border rounded-xl px-3 py-2.5 font-mono text-base tracking-widest"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button disabled={Boolean(busyKey)} onClick={() => doClock("inTime", t.clockIn)} className={`py-2.5 bg-emerald-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_inTime" ? t.submitting : t.clockIn}</button>
+                    <button disabled={Boolean(busyKey)} onClick={() => doClock("bStart", t.breakStart)} className={`py-2.5 bg-amber-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_bStart" ? t.submitting : t.breakStart}</button>
+                    <button disabled={Boolean(busyKey)} onClick={() => doClock("bEnd", t.breakEnd)} className={`py-2.5 bg-sky-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_bEnd" ? t.submitting : t.breakEnd}</button>
+                    <button disabled={Boolean(busyKey)} onClick={() => doClock("outTime", t.clockOut)} className={`py-2.5 bg-blue-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_outTime" ? t.submitting : t.clockOut}</button>
+                  </div>
+                  {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded-xl text-xs font-medium">{kMsg}</div>}
+                </div>
+              )}
+            </div>
+
+            <aside className="md:col-span-5 bg-white p-4 rounded-xl border space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                  <span>{t.onDutyTitle}</span>
+                </div>
+                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                  {workingList.length} 人
+                </span>
               </div>
-            )}
+
+              {workingList.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed">
+                  {t.onDutyEmpty}
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {workingList.map((item) => (
+                    <div
+                      key={item.no}
+                      onClick={() => { if (bound) { setKNo(item.no); setKMsg(""); } }}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        bound ? "cursor-pointer hover:border-blue-300" : ""
+                      } ${kNo === item.no ? "bg-blue-50/50 border-blue-200" : "bg-slate-50 border-slate-200"}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 truncate">
+                          <span className="font-mono text-xs text-slate-500 mr-1.5">{item.no}</span>
+                          {item.name}
+                        </div>
+                        <div className="text-xs font-mono text-slate-500 mt-0.5">
+                          {t.workShort}: {item.inTime}
+                          {item.onBreak && item.bStart ? ` · ${t.breakStartLabel} ${item.bStart}` : ""}
+                        </div>
+                      </div>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${
+                        item.onBreak
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}>
+                        {item.onBreak ? t.onBreakBadge : t.workingBadge}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </aside>
           </div>
         )}
       </main>
     </div>
   );
-                                                                                                         }
+}
