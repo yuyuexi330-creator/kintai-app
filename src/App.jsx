@@ -14,7 +14,10 @@ import {
   collection,
   doc,
   setDoc,
+  deleteDoc,
   onSnapshot,
+  query,
+  where,
 } from "firebase/firestore";
 import {
   getStorage,
@@ -34,6 +37,8 @@ const FIREBASE_CONFIG = {
 
 const APP_ID = "kintai-jp-v1";
 const ADMIN_EMAILS = ["yu252188824@gmail.com"];
+const KIOSK_STORAGE_KEY = `${APP_ID}_kiosk_bound_code`;
+const SHIFT_TEMPLATE_KEY = `${APP_ID}_shift_template`;
 
 const T = {
   zh: {
@@ -56,6 +61,7 @@ const T = {
     empSubComm: "交通费凭证",
     empSubReq: "申请与工资单",
     addEmp: "新增员工",
+    deleteEmp: "删除",
     clockIn: "上班打卡",
     breakStart: "开始休息",
     breakEnd: "结束休息",
@@ -80,6 +86,8 @@ const T = {
     confirmSlip: "确认工资单",
     confirmed: "已确认",
     myRecords: "我的逐日考勤与工资明细",
+    listView: "列表视图",
+    calView: "日历视图",
     reqPrefix: "申请",
     statusLabel: "状态",
     periodLabel: "时段",
@@ -102,6 +110,8 @@ const T = {
     targetMonth: "选择月份",
     quickPresetTitle: "固定班次快捷设置",
     applyPresetBtn: "一键应用到本月日历",
+    loadTemplateBtn: "载入上次模板",
+    copyPrevMonthBtn: "复制上月排班",
     clearCalBtn: "清空本月",
     calTip: "点击下方日历日期可添加/取消出勤，或调整当天时段：",
     selectedDayEdit: "当前编辑日期",
@@ -142,6 +152,9 @@ const T = {
     markReadBtn: "知道了",
     summaryHours: "本月工时",
     summaryPay: "本月预计/实算收入",
+    manualAttBtn: "手动补录/修改考勤",
+    monthFilterLabel: "筛选月份",
+    allMonths: "全部月份",
     cats: { fix: "补卡修改", comp: "调休（休息+补班）", paid: "有薪休假", rate: "时薪变更申请" },
     statuses: { pending: "待审批", approved: "已批准", rejected: "已驳回" },
     shiftStatuses: { pending: "待确认", confirmed: "日程已确认", returned: "已退回" },
@@ -167,6 +180,7 @@ const T = {
     empSubComm: "交通費証憑",
     empSubReq: "申請・給与明細",
     addEmp: "社員追加",
+    deleteEmp: "削除",
     clockIn: "出勤",
     breakStart: "休憩開始",
     breakEnd: "休憩終了",
@@ -191,6 +205,8 @@ const T = {
     confirmSlip: "明細を確認する",
     confirmed: "確認済",
     myRecords: "日別勤怠・給与明細",
+    listView: "リスト表示",
+    calView: "カレンダー表示",
     reqPrefix: "申請",
     statusLabel: "状態",
     periodLabel: "時間帯",
@@ -213,6 +229,8 @@ const T = {
     targetMonth: "対象月",
     quickPresetTitle: "固定シフト一括設定",
     applyPresetBtn: "選択曜日を一括反映",
+    loadTemplateBtn: "前回テンプレート読込",
+    copyPrevMonthBtn: "前月シフトを複製",
     clearCalBtn: "クリア",
     calTip: "カレンダーの日付をタップして出勤日の追加・解除・時間変更ができます：",
     selectedDayEdit: "選択中の日付",
@@ -253,6 +271,9 @@ const T = {
     markReadBtn: "確認済にする",
     summaryHours: "今月工時",
     summaryPay: "今月収入目安",
+    manualAttBtn: "勤怠手入力・修正",
+    monthFilterLabel: "対象月",
+    allMonths: "全期間",
     cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", paid: "有給休暇", rate: "時給変更申請" },
     statuses: { pending: "承認待ち", approved: "承認済", rejected: "却下" },
     shiftStatuses: { pending: "確認待ち", confirmed: "日程確定", returned: "差戻し" },
@@ -279,6 +300,13 @@ function jstNow() {
   };
 }
 
+function shiftMonthBy(ym, delta) {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 function buildMonthGrid(ym) {
   const [y, m] = ym.split("-").map(Number);
   if (!y || !m) return [];
@@ -293,14 +321,18 @@ function buildMonthGrid(ym) {
   return cells;
 }
 
-function calcHours(r) {
+function calcHours(r, empType = "part") {
   if (!r.inTime || !r.outTime) return { work: 0, ot: 0, night: 0 };
   const toMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
   const s = toMin(r.inTime);
   let e = toMin(r.outTime);
   if (e < s) e += 1440;
   let brk = 0;
-  if (r.bStart && r.bEnd) brk = Math.max(0, toMin(r.bEnd) - toMin(r.bStart));
+  if (r.bStart && r.bEnd) {
+    brk = Math.max(0, toMin(r.bEnd) - toMin(r.bStart));
+  } else if (empType === "full" && (e - s) >= 360) {
+    brk = 60;
+  }
   let night = 0;
   for (let i = s; i < e; i++) { const mod = i % 1440; if (mod >= 1320 || mod < 300) night++; }
   const work = Math.max(0, (e - s - brk) / 60);
@@ -309,7 +341,7 @@ function calcHours(r) {
 
 function calcDayPay(att, emp) {
   if (!emp || (att.status || "").includes("调休(不扣薪)")) return 0;
-  const c = calcHours(att);
+  const c = calcHours(att, emp.type);
   if (emp.type === "full") return 0;
   const rate = Number(emp.rate || 0);
   const unitPay = Math.round(c.work * rate + c.ot * rate * 0.25 + c.night * rate * 0.25);
@@ -383,6 +415,24 @@ function getClaimAttachments(c) {
   if (Array.isArray(c.files) && c.files.length > 0) return c.files;
   if (c.fileUrl) return [{ fileName: c.fileName || "receipt", fileType: c.fileType || "", fileUrl: c.fileUrl }];
   return [];
+}
+
+function readLocalJson(key, fallback) {
+  try {
+    if (typeof window === "undefined") return fallback;
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalJson(key, value) {
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota errors
+  }
 }export default function App() {
   const isKioskLockedMode =
     typeof window !== "undefined" &&
@@ -392,6 +442,8 @@ function getClaimAttachments(c) {
   const [portal, setPortal] = useState(isKioskLockedMode ? "kiosk" : "emp");
   const [tab, setTab] = useState("empTab");
   const [empSubTab, setEmpSubTab] = useState("att");
+  const [empAttView, setEmpAttView] = useState("list");
+  const [filterMonth, setFilterMonth] = useState(jstNow().month);
   const [now, setNow] = useState(jstNow());
   const [authInstance, setAuthInstance] = useState(null);
   const [db, setDb] = useState(null);
@@ -450,6 +502,7 @@ function getClaimAttachments(c) {
   const [kPin, setKPin] = useState("1234");
   const [kMsg, setKMsg] = useState("");
   const [codeIn, setCodeIn] = useState("");
+  const [manualAttForm, setManualAttForm] = useState({ open: false, no: "", date: jstNow().date, inTime: "09:00", outTime: "18:00", status: "正常" });
   const [reqForm, setReqForm] = useState({ cat: "fix", date: jstNow().date, offDate: jstNow().date, makeupDate: jstNow().date, inTime: "09:00", outTime: "18:00", newRate: 1350, reason: "" });
   const [shiftMonth, setShiftMonth] = useState(jstNow().nextMonth);
   const [shiftMap, setShiftMap] = useState({});
@@ -500,22 +553,64 @@ function getClaimAttachments(c) {
     }
     const base = `artifacts/${APP_ID}/public/data`;
     const sortDesc = (d) => d.docs.map((x) => x.data()).sort((a, b) => (b.id || "").localeCompare(a.id || ""));
-    const u1 = onSnapshot(collection(db, `${base}/employees`), (snap) => { setSyncOk(true); setEmps(snap.docs.map((d) => d.data()).sort((a, b) => (a.no || "").localeCompare(b.no || ""))); });
-    const u2 = onSnapshot(collection(db, `${base}/attendance`), (snap) => setAtts(sortDesc(snap)));
-    const u3 = onSnapshot(collection(db, `${base}/requests`), (snap) => setReqs(sortDesc(snap)));
-    const u4 = onSnapshot(collection(db, `${base}/shifts`), (snap) => setShifts(sortDesc(snap)));
-    const u5 = onSnapshot(collection(db, `${base}/commute_claims`), (snap) => setCommClaims(sortDesc(snap)));
-    const u6 = onSnapshot(collection(db, `${base}/payslips`), (snap) => setSlips(snap.docs.map((d) => d.data())));
-    const u7 = onSnapshot(collection(db, `${base}/notices`), (snap) => setNotices(sortDesc(snap)));
-    const u8 = onSnapshot(doc(db, `${base}/config/device`), (snap) => { if (snap.exists() && snap.data().code) setDevCode(snap.data().code); });
+    const emailLower = (user.email || "").trim().toLowerCase();
+
+    const empSource = isAdmin || isKioskLockedMode
+      ? collection(db, `${base}/employees`)
+      : query(collection(db, `${base}/employees`), where("email", "==", emailLower));
+
+    const u1 = onSnapshot(empSource, (snap) => {
+      setSyncOk(true);
+      const list = snap.docs.map((d) => d.data()).sort((a, b) => (a.no || "").localeCompare(b.no || ""));
+      setEmps(list);
+      if (list.length > 0 && !manualAttForm.no) {
+        setManualAttForm((prev) => ({ ...prev, no: list[0].no }));
+      }
+    });
+
+    const u8 = onSnapshot(doc(db, `${base}/config/device`), (snap) => {
+      const code = snap.exists() && snap.data().code ? String(snap.data().code) : "888666";
+      setDevCode(code);
+      try {
+        const saved = window.localStorage.getItem(KIOSK_STORAGE_KEY);
+        setBound(Boolean(saved && saved === code));
+      } catch {
+        setBound(false);
+      }
+    });
+
     const u9 = onSnapshot(doc(db, `${base}/config/deadlines`), (snap) => {
       if (snap.exists()) {
         if (snap.data().payDeadlineDay) setPayDeadlineDay(Number(snap.data().payDeadlineDay));
         if (snap.data().shiftDeadlineDay) setShiftDeadlineDay(Number(snap.data().shiftDeadlineDay));
       }
     });
-    return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
-  }, [db, user]);
+
+    const u7 = onSnapshot(collection(db, `${base}/notices`), (snap) => setNotices(sortDesc(snap)));
+
+    if (isAdmin) {
+      const u2 = onSnapshot(collection(db, `${base}/attendance`), (snap) => setAtts(sortDesc(snap)));
+      const u3 = onSnapshot(collection(db, `${base}/requests`), (snap) => setReqs(sortDesc(snap)));
+      const u4 = onSnapshot(collection(db, `${base}/shifts`), (snap) => setShifts(sortDesc(snap)));
+      const u5 = onSnapshot(collection(db, `${base}/commute_claims`), (snap) => setCommClaims(sortDesc(snap)));
+      const u6 = onSnapshot(collection(db, `${base}/payslips`), (snap) => setSlips(snap.docs.map((d) => d.data())));
+      return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
+    }
+
+    return () => { u1(); u7(); u8(); u9(); };
+  }, [db, user, isAdmin, isKioskLockedMode]);
+
+  useEffect(() => {
+    if (!db || !user || isAdmin || !myEmp?.no) return;
+    const base = `artifacts/${APP_ID}/public/data`;
+    const sortDesc = (d) => d.docs.map((x) => x.data()).sort((a, b) => (b.id || "").localeCompare(a.id || ""));
+    const u2 = onSnapshot(query(collection(db, `${base}/attendance`), where("no", "==", myEmp.no)), (snap) => setAtts(sortDesc(snap)));
+    const u3 = onSnapshot(query(collection(db, `${base}/requests`), where("no", "==", myEmp.no)), (snap) => setReqs(sortDesc(snap)));
+    const u4 = onSnapshot(query(collection(db, `${base}/shifts`), where("no", "==", myEmp.no)), (snap) => setShifts(sortDesc(snap)));
+    const u5 = onSnapshot(query(collection(db, `${base}/commute_claims`), where("no", "==", myEmp.no)), (snap) => setCommClaims(sortDesc(snap)));
+    const u6 = onSnapshot(query(collection(db, `${base}/payslips`), where("no", "==", myEmp.no)), (snap) => setSlips(snap.docs.map((d) => d.data())));
+    return () => { u2(); u3(); u4(); u5(); u6(); };
+  }, [db, user, isAdmin, myEmp?.no]);
 
   const handleEmailAuth = async (e) => {
     e.preventDefault(); setAuthError("");
@@ -532,18 +627,26 @@ function getClaimAttachments(c) {
   };
 
   const saveDoc = async (col, id, data) => { if (db) await setDoc(doc(db, `artifacts/${APP_ID}/public/data/${col}`, id), data, { merge: true }); };
+  const removeDoc = async (col, id) => { if (db) await deleteDoc(doc(db, `artifacts/${APP_ID}/public/data/${col}`, id)); };
 
   const handleBindSelf = async (e) => {
     e.preventDefault();
     if (!user?.email) return;
     await runAction("bindSelf", async () => {
-      const target = emps.find((x) => (x.no || "").toUpperCase() === bindNo.trim().toUpperCase() && x.pin === bindPin.trim());
-      if (!target) {
-        notify("工号或 PIN 不匹配，请确认后重试", "err");
-        return;
-      }
-      await saveDoc("employees", target.no, { email: user.email.trim().toLowerCase(), authUid: user.uid });
-      notify(`✓ 已绑定 ${target.no} ${target.name}`);
+      const emailLower = user.email.trim().toLowerCase();
+      await saveDoc("employees", emailLower, {
+        no: bindNo.trim().toUpperCase(),
+        name: bindNo.trim().toUpperCase(),
+        email: emailLower,
+        authUid: user.uid,
+        type: "part",
+        rate: 1300,
+        commType: "daily",
+        commRate: 600,
+        pin: bindPin.trim() || "1234",
+        active: true,
+      });
+      notify(`✓ 已提交工号 ${bindNo.trim().toUpperCase()} 绑定信息，请联系管理员核对档案`);
     });
   };
 
@@ -556,7 +659,7 @@ function getClaimAttachments(c) {
         { no: "P001", name: "林 美咲", email: "", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
       ]) await saveDoc("employees", e.no, e);
       for (const a of [
-        { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "19:30", status: "正常" },
+        { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "18:00", status: "正常" },
         { id: `${m}-02-P001`, date: `${m}-02`, month: m, no: "P001", name: "林 美咲", inTime: "17:00", bStart: "20:00", bEnd: "20:30", outTime: "23:00", status: "正常" },
       ]) await saveDoc("attendance", a.id, a);
       await saveDoc("config", "device", { code: devCode });
@@ -567,8 +670,11 @@ function getClaimAttachments(c) {
 
   const handleTypeChange = (newType) => {
     setFormEmp((prev) => ({
-      ...prev, type: newType, rate: newType === "full" ? 300000 : 1300,
+      ...prev,
+      type: newType,
+      rate: newType === "full" ? 300000 : 1300,
       commType: newType === "full" ? "monthly" : "daily",
+      commRate: newType === "full" ? 15000 : 600,
       no: noTouched ? prev.no : suggestNextNo(newType, emps),
     }));
   };
@@ -591,7 +697,37 @@ function getClaimAttachments(c) {
     });
   };
 
-  const saveDeadlines = async (e) => {
+  const deleteEmp = async (emp) => {
+    if (!isAdmin) return;
+    if (typeof window !== "undefined" && !window.confirm(`确定删除员工 ${emp.no} ${emp.name} 吗？删除后无法恢复。`)) return;
+    await runAction(`delEmp_${emp.no}`, async () => {
+      await removeDoc("employees", emp.no);
+      notify(`✓ 已删除员工 ${emp.no} ${emp.name}`);
+    });
+  };
+
+  const saveManualAtt = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !manualAttForm.no || !manualAttForm.date) return;
+    await runAction("saveManualAtt", async () => {
+      const target = emps.find((x) => x.no === manualAttForm.no);
+      const id = `${manualAttForm.date}-${manualAttForm.no}`;
+      await saveDoc("attendance", id, {
+        id,
+        date: manualAttForm.date,
+        month: manualAttForm.date.slice(0, 7),
+        no: manualAttForm.no,
+        name: target?.name || manualAttForm.no,
+        inTime: manualAttForm.inTime || "",
+        bStart: target?.type === "full" ? "12:00" : "",
+        bEnd: target?.type === "full" ? "13:00" : "",
+        outTime: manualAttForm.outTime || "",
+        status: manualAttForm.status || "正常",
+      });
+      setManualAttForm((prev) => ({ ...prev, open: false }));
+      notify(`✓ 已保存 ${manualAttForm.date} ${manualAttForm.no} 考勤`);
+    });
+  };const saveDeadlines = async (e) => {
     e.preventDefault();
     if (!isAdmin) return;
     await runAction("saveDeadlines", async () => {
@@ -629,7 +765,11 @@ function getClaimAttachments(c) {
         return notify("工号或 PIN 错误", "err");
       }
       const id = `${now.date}-${emp.no}`;
-      const cur = atts.find((a) => a.id === id) || { id, date: now.date, month: now.month, no: emp.no, name: emp.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "正常" };
+      const cur = atts.find((a) => a.id === id) || {
+        id, date: now.date, month: now.month, no: emp.no, name: emp.name,
+        inTime: "", bStart: emp.type === "full" ? "12:00" : "", bEnd: emp.type === "full" ? "13:00" : "",
+        outTime: "", status: "正常",
+      };
       if (cur[field]) {
         const msg = `今日已打过「${label}」(${cur[field]})`;
         setKMsg(msg);
@@ -652,6 +792,43 @@ function getClaimAttachments(c) {
     notify(`✓ 已填充 ${Object.keys(nextMap).length} 个出勤日`);
   };
 
+  const loadSavedShiftTemplate = () => {
+    const tpl = readLocalJson(SHIFT_TEMPLATE_KEY, null);
+    if (!tpl) return notify("暂无已保存的排班模板", "err");
+    setPresetDays(Array.isArray(tpl.presetDays) ? tpl.presetDays : [1, 2, 3, 4, 5]);
+    setPresetIn(tpl.presetIn || "09:00");
+    setPresetOut(tpl.presetOut || "18:00");
+    const nextMap = {};
+    buildMonthGrid(shiftMonth).forEach((cell) => {
+      if (cell && (tpl.presetDays || []).includes(cell.dow)) {
+        nextMap[cell.date] = { inTime: tpl.presetIn || "09:00", outTime: tpl.presetOut || "18:00" };
+      }
+    });
+    setShiftMap(nextMap);
+    setSelectedCalDate(Object.keys(nextMap).sort()[0] || "");
+    notify("✓ 已载入上次排班模板");
+  };
+
+  const copyPrevMonthShifts = () => {
+    const prevYm = shiftMonthBy(shiftMonth, -1);
+    const prevShift = shifts.find((s) => s.month === prevYm);
+    if (!prevShift || !Array.isArray(prevShift.items) || prevShift.items.length === 0) {
+      return notify(`未找到 ${prevYm} 的已提交排班`, "err");
+    }
+    const targetPrefix = `${shiftMonth}-`;
+    const nextMap = {};
+    prevShift.items.forEach((it) => {
+      const dayPart = (it.date || "").slice(7);
+      const candidate = `${targetPrefix}${dayPart}`;
+      if (monthGrid.some((c) => c && c.date === candidate)) {
+        nextMap[candidate] = { inTime: it.inTime || presetIn, outTime: it.outTime || presetOut };
+      }
+    });
+    setShiftMap(nextMap);
+    setSelectedCalDate(Object.keys(nextMap).sort()[0] || "");
+    notify(`✓ 已复制 ${prevYm} 排班（${Object.keys(nextMap).length}天）`);
+  };
+
   const toggleCalendarDay = (dateStr) => {
     setSelectedCalDate(dateStr);
     setShiftMap((prev) => (prev[dateStr] ? prev : { ...prev, [dateStr]: { inTime: presetIn, outTime: presetOut } }));
@@ -669,6 +846,7 @@ function getClaimAttachments(c) {
     if (!dates.length) return;
     await runAction("submitShift", async () => {
       const id = `S_${shiftMonth}_${myEmp.no}_${Date.now()}`;
+      writeLocalJson(SHIFT_TEMPLATE_KEY, { presetDays, presetIn, presetOut });
       await saveDoc("shifts", id, {
         id, month: shiftMonth, no: myEmp.no, name: myEmp.name,
         items: dates.map((d) => ({ date: d, inTime: shiftMap[d].inTime, outTime: shiftMap[d].outTime })),
@@ -788,7 +966,7 @@ function getClaimAttachments(c) {
         if (offD) await saveDoc("attendance", `${offD}-${r.no}`, { id: `${offD}-${r.no}`, date: offD, month: offD.slice(0, 7), no: r.no, name: r.name, inTime: "", bStart: "", bEnd: "", outTime: "", status: "调休(不扣薪)" });
         if (r.makeupDate) await saveDoc("attendance", `${r.makeupDate}-${r.no}`, { id: `${r.makeupDate}-${r.no}`, date: r.makeupDate, month: r.makeupDate.slice(0, 7), no: r.no, name: r.name, inTime: r.inTime || "09:00", bStart: "", bEnd: "", outTime: r.outTime || "18:00", status: "调休补班" });
       } else if (r.cat === "paid") {
-        await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: "09:00", bStart: "", bEnd: "", outTime: "18:00", status: "有薪休假" });
+        await saveDoc("attendance", `${r.date}-${r.no}`, { id: `${r.date}-${r.no}`, date: r.date, month: r.date.slice(0, 7), no: r.no, name: r.name, inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "18:00", status: "有薪休假" });
       } else if (r.cat === "rate") {
         await saveDoc("employees", r.no, { rate: +r.newRate });
       }
@@ -799,15 +977,20 @@ function getClaimAttachments(c) {
   const calcPayroll = async () => {
     if (!isAdmin) return;
     await runAction("calcPayroll", async () => {
-      const m = now.month;
-      for (const e of emps) {
+      const m = filterMonth || now.month;
+      const activeEmps = emps.filter((e) => e.active !== false);
+      for (const e of activeEmps) {
         const myAtt = atts.filter((a) => a.no === e.no && a.month === m && !(a.status || "").includes("调休(不扣薪)"));
         let wh = 0, oth = 0, nh = 0;
-        myAtt.forEach((a) => { const c = calcHours(a); wh += c.work; oth += c.ot; nh += c.night; });
-        const base = e.type === "full" ? e.rate : Math.round(wh * e.rate);
-        const unit = e.type === "full" ? e.rate / 160 : e.rate;
+        myAtt.forEach((a) => { const c = calcHours(a, e.type); wh += c.work; oth += c.ot; nh += c.night; });
+        const approvedComm = commClaims
+          .filter((c) => c.no === e.no && c.month === m && c.status === "approved")
+          .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+        const base = e.type === "full" ? Number(e.rate || 0) : Math.round(wh * Number(e.rate || 0));
+        const unit = e.type === "full" ? Number(e.rate || 0) / 160 : Number(e.rate || 0);
         const extra = Math.round(oth * unit * 1.25 + nh * unit * 0.25);
-        const comm = e.commType === "monthly" ? e.commRate : myAtt.length * e.commRate;
+        const fixedComm = e.commType === "monthly" ? Number(e.commRate || 0) : myAtt.length * Number(e.commRate || 0);
+        const comm = fixedComm + approvedComm;
         const old = slips.find((s) => s.no === e.no && s.month === m);
         const id = `${m}-${e.no}`;
         await saveDoc("payslips", id, { id, month: m, no: e.no, name: e.name, wh: +wh.toFixed(2), base, extra, comm, total: base + extra + comm, ver: old ? old.ver + 1 : 1, pub: old?.pub || false, conf: false, confAt: "" });
@@ -817,10 +1000,11 @@ function getClaimAttachments(c) {
   };
 
   const exportCsv = () => {
-    const rows = [["月份", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态"], ...slips.map((s) => [s.month, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认"])];
+    const targetSlips = filterMonth ? slips.filter((s) => s.month === filterMonth) : slips;
+    const rows = [["月份", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态"], ...targetSlips.map((s) => [s.month, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认"])];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
-    a.download = `payroll_${now.month}.csv`;
+    a.download = `payroll_${filterMonth || now.month}.csv`;
     a.click();
     notify("✓ 工资 CSV 已开始下载");
   };
@@ -859,7 +1043,7 @@ function getClaimAttachments(c) {
   const myMonthAtts = myAtts.filter((a) => a.month === now.month);
   const myMonthHours = +myMonthAtts
     .filter((a) => !(a.status || "").includes("调休(不扣薪)"))
-    .reduce((sum, a) => sum + calcHours(a).work, 0)
+    .reduce((sum, a) => sum + calcHours(a, myEmp?.type).work, 0)
     .toFixed(2);
   const myMonthPay = myEmp
     ? myEmp.type === "full"
@@ -880,7 +1064,12 @@ function getClaimAttachments(c) {
     return false;
   }) : [];
 
+  const filteredAtts = filterMonth ? atts.filter((a) => a.month === filterMonth) : atts;
+  const filteredReqs = filterMonth ? reqs.filter((r) => (r.date || r.offDate || "").startsWith(filterMonth)) : reqs;
+  const filteredSlips = filterMonth ? slips.filter((s) => s.month === filterMonth) : slips;
   const monthGrid = buildMonthGrid(shiftMonth);
+  const currentAttGrid = buildMonthGrid(now.month);
+  const myAttByDate = Object.fromEntries(myMonthAtts.map((a) => [a.date, a]));
   const isPayOverdue = now.dayNum > payDeadlineDay;
   const isShiftOverdue = now.dayNum > shiftDeadlineDay;
 
@@ -946,16 +1135,45 @@ function getClaimAttachments(c) {
         </div>
       )}
 
+      {manualAttForm.open && isAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setManualAttForm((prev) => ({ ...prev, open: false }))}>
+          <form onSubmit={saveManualAtt} className="bg-white rounded-2xl max-w-sm w-full p-4 space-y-3 border" onClick={(e) => e.stopPropagation()}>
+            <div className="font-bold text-sm">{t.manualAttBtn}</div>
+            <select value={manualAttForm.no} onChange={(e) => setManualAttForm((prev) => ({ ...prev, no: e.target.value }))} className="w-full border rounded px-2.5 py-1.5 bg-white">
+              {emps.map((e) => <option key={e.no} value={e.no}>{e.no} {e.name}</option>)}
+            </select>
+            <input type="date" value={manualAttForm.date} onChange={(e) => setManualAttForm((prev) => ({ ...prev, date: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="time" value={manualAttForm.inTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, inTime: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+              <input type="time" value={manualAttForm.outTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, outTime: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+            </div>
+            <select value={manualAttForm.status} onChange={(e) => setManualAttForm((prev) => ({ ...prev, status: e.target.value }))} className="w-full border rounded px-2.5 py-1.5 bg-white">
+              {Object.keys(t.attStatus).map((k) => <option key={k} value={k}>{t.attStatus[k]}</option>)}
+            </select>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setManualAttForm((prev) => ({ ...prev, open: false }))} className="flex-1 py-2 border rounded-lg text-xs">取消</button>
+              <button type="submit" disabled={busyKey === "saveManualAtt"} className={`flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold ${btnPress}`}>保存</button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <main className="max-w-5xl mx-auto p-4 space-y-4">
         {portal === "admin" && isAdmin && (
           <>
-            <div className="flex flex-wrap justify-between gap-2">
+            <div className="flex flex-wrap justify-between items-center gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {["empTab", "shiftTab", "commTab", "attTab", "reqTab", "payTab", "noticeTab", "devTab"].map((k) => (
                   <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded ${btnPress} ${tab === k ? "bg-slate-900 text-white" : "bg-white border"}`}>{t[k]}</button>
                 ))}
               </div>
-              <button onClick={exportCsv} className={`px-3 py-1.5 rounded bg-blue-600 text-white text-xs ${btnPress}`}>{t.csv}</button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-500">{t.monthFilterLabel}:</span>
+                <input type="month" value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
+                {filterMonth && <button type="button" onClick={() => setFilterMonth("")} className="px-2 py-1 border rounded text-xs bg-white">{t.allMonths}</button>}
+                <button onClick={exportAttendanceCsv} className={`px-3 py-1.5 rounded bg-indigo-600 text-white text-xs ${btnPress}`}>{t.attCsv}</button>
+                <button onClick={exportCsv} className={`px-3 py-1.5 rounded bg-blue-600 text-white text-xs ${btnPress}`}>{t.csv}</button>
+              </div>
             </div>
 
             {tab === "empTab" && (
@@ -977,7 +1195,10 @@ function getClaimAttachments(c) {
                   {emps.map((e) => (
                     <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
                       <span><strong>{e.no}</strong> {e.name} ({e.type === "full" ? t.fullTime : t.partTime}) · {e.email || t.unboundEmail} · ¥{Number(e.rate || 0).toLocaleString()} · {t.trafficShort}¥{e.commRate} · PIN:{e.pin}</span>
-                      <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className={`text-xs px-2 py-1 border rounded ${btnPress}`}>{e.active ? t.active : t.inactive}</button>
+                      <div className="flex gap-1.5">
+                        <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className={`text-xs px-2 py-1 border rounded ${btnPress}`}>{e.active ? t.active : t.inactive}</button>
+                        <button onClick={() => deleteEmp(e)} className={`text-xs px-2 py-1 border border-rose-200 text-rose-600 rounded ${btnPress}`}>{t.deleteEmp}</button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1037,22 +1258,31 @@ function getClaimAttachments(c) {
             )}
 
             {tab === "attTab" && (
-              <div className="bg-white rounded-xl border divide-y">
-                {atts.map((a) => {
-                  const c = calcHours(a);
-                  return (
-                    <div key={a.id} className="p-3 flex flex-wrap justify-between gap-2">
-                      <span>{a.date} · <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})</span>
-                      <span className="font-mono text-xs">{t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"} | {t.actualWork}:{c.work}h {t.overtime}:{c.ot}h {t.nightWork}:{c.night}h</span>
-                    </div>
-                  );
-                })}
+              <div className="space-y-2">
+                <button type="button" onClick={() => setManualAttForm((prev) => ({ ...prev, open: true, date: filterMonth ? `${filterMonth}-01` : now.date }))} className={`px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-medium ${btnPress}`}>
+                  {t.manualAttBtn}
+                </button>
+                <div className="bg-white rounded-xl border divide-y">
+                  {filteredAtts.length === 0 ? <div className="p-4 text-xs text-slate-400">当前月份暂无考勤记录</div> : filteredAtts.map((a) => {
+                    const emp = emps.find((x) => x.no === a.no);
+                    const c = calcHours(a, emp?.type);
+                    return (
+                      <div key={a.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
+                        <span>{a.date} · <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})</span>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono text-xs">{t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"} | {t.actualWork}:{c.work}h {t.overtime}:{c.ot}h {t.nightWork}:{c.night}h</span>
+                          <button type="button" onClick={() => setManualAttForm({ open: true, no: a.no, date: a.date, inTime: a.inTime || "09:00", outTime: a.outTime || "18:00", status: a.status || "正常" })} className="text-xs px-2 py-0.5 border rounded">修改</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
             {tab === "reqTab" && (
               <div className="bg-white rounded-xl border divide-y">
-                {reqs.map((r) => {
+                {filteredReqs.length === 0 ? <div className="p-4 text-xs text-slate-400">当前月份暂无申请记录</div> : filteredReqs.map((r) => {
                   const detail = formatReqDetail(r, t);
                   return (
                     <div key={r.id} className="p-3 flex justify-between items-center gap-2">
@@ -1075,12 +1305,12 @@ function getClaimAttachments(c) {
             {tab === "payTab" && (
               <div className="space-y-3">
                 <button disabled={busyKey === "calcPayroll"} onClick={calcPayroll} className={`px-4 py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
-                  {busyKey === "calcPayroll" ? t.submitting : `生成/刷新 ${now.month} 工资单`}
+                  {busyKey === "calcPayroll" ? t.submitting : `生成/刷新 ${filterMonth || now.month} 工资单`}
                 </button>
                 <div className="bg-white rounded-xl border divide-y">
-                  {slips.map((s) => (
+                  {filteredSlips.length === 0 ? <div className="p-4 text-xs text-slate-400">当前月份暂无工资单</div> : filteredSlips.map((s) => (
                     <div key={s.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
-                      <div><strong>{s.no} {s.name}</strong> (v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
+                      <div><strong>{s.no} {s.name}</strong> ({s.month} · v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
                       <div className="flex items-center gap-2 text-xs">
                         <span>{s.conf ? `${t.confirmed}(${s.confAt})` : s.pub ? "已发布/待确认" : "未发布"}</span>
                         <button onClick={() => { saveDoc("payslips", s.id, { pub: true, conf: false }); notify(`✓ 已发布 ${s.no} ${s.name} 工资单`); }} className={`px-2.5 py-1 bg-emerald-600 text-white rounded ${btnPress}`}>发布</button>
@@ -1146,17 +1376,19 @@ function getClaimAttachments(c) {
                 </div>
                 <div className="flex gap-2">
                   <button onClick={async () => { const code = String(Math.floor(100000 + Math.random() * 900000)); setDevCode(code); await saveDoc("config", "device", { code }); notify(`✓ 已刷新授权码：${code}`); }} className={`px-3 py-1.5 bg-blue-600 text-white rounded text-xs ${btnPress}`}>刷新授权码</button>
-                  <button onClick={() => { setBound(false); notify("✓ 已撤销当前设备授权"); }} className={`px-3 py-1.5 border rounded text-xs ${btnPress}`}>撤销当前设备授权</button>
+                  <button onClick={() => { setBound(false); try { window.localStorage.removeItem(KIOSK_STORAGE_KEY); } catch {} notify("✓ 已撤销当前设备授权"); }} className={`px-3 py-1.5 border rounded text-xs ${btnPress}`}>撤销当前设备授权</button>
                 </div>
               </div>
             )}
           </>
-        )}{!isKioskLockedMode && portal === "emp" && (
+        )}
+
+        {!isKioskLockedMode && portal === "emp" && (
           <div className="max-w-md mx-auto space-y-4">
             {!myEmp ? (
               <form onSubmit={handleBindSelf} className="bg-white p-4 rounded-xl border space-y-2.5 text-xs">
                 <div className="font-bold text-amber-900">绑定我的员工档案（{user.email}）</div>
-                <div className="text-slate-600">输入管理员分配的工号与 PIN 码即可绑定查看个人考勤、工时收入明细与排班：</div>
+                <div className="text-slate-600">输入管理员分配的工号与 PIN 码即可提交绑定：</div>
                 <div className="grid grid-cols-2 gap-2">
                   <input placeholder="工号 (如 P001)" value={bindNo} onChange={(e) => setBindNo(e.target.value)} className="border rounded px-2.5 py-1.5 font-mono" />
                   <input type="password" placeholder="PIN (如 2222)" value={bindPin} onChange={(e) => setBindPin(e.target.value)} className="border rounded px-2.5 py-1.5 font-mono" />
@@ -1221,13 +1453,40 @@ function getClaimAttachments(c) {
                 </div>
 
                 {empSubTab === "att" && (
-                  <div className="bg-white p-4 rounded-xl border space-y-2">
-                    <div className="font-bold">{t.myRecords}</div>
-                    {myAtts.length === 0 ? (
+                  <div className="bg-white p-4 rounded-xl border space-y-3">
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="font-bold">{t.myRecords}</span>
+                      <div className="flex gap-1 text-xs">
+                        <button type="button" onClick={() => setEmpAttView("list")} className={`px-2 py-1 rounded border ${empAttView === "list" ? "bg-slate-900 text-white border-slate-900" : "bg-white"}`}>{t.listView}</button>
+                        <button type="button" onClick={() => setEmpAttView("cal")} className={`px-2 py-1 rounded border ${empAttView === "cal" ? "bg-slate-900 text-white border-slate-900" : "bg-white"}`}>{t.calView}</button>
+                      </div>
+                    </div>
+
+                    {empAttView === "cal" ? (
+                      <div className="space-y-1.5">
+                        <div className="text-xs text-slate-500 font-mono">{now.month}</div>
+                        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
+                          {t.weekdays.map((w, idx) => <div key={idx} className={idx === 0 ? "text-rose-500" : idx === 6 ? "text-blue-500" : ""}>{w}</div>)}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {currentAttGrid.map((cell, idx) => {
+                            if (!cell) return <div key={idx} className="h-12" />;
+                            const rec = myAttByDate[cell.date];
+                            const hrs = rec ? calcHours(rec, myEmp.type).work : 0;
+                            return (
+                              <div key={cell.date} className={`h-12 rounded-lg border p-1 flex flex-col items-center justify-center text-center ${rec ? "bg-emerald-50 border-emerald-300 text-emerald-950" : "bg-white border-slate-200 text-slate-500"}`}>
+                                <span className="text-xs font-bold leading-none">{cell.day}</span>
+                                <span className="text-[10px] font-mono leading-tight mt-0.5">{rec ? `${hrs}h` : "-"}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : myAtts.length === 0 ? (
                       <div className="text-xs text-slate-400">暂无考勤记录</div>
                     ) : (
                       myAtts.map((a) => {
-                        const c = calcHours(a);
+                        const c = calcHours(a, myEmp.type);
                         const dayPay = calcDayPay(a, myEmp);
                         return (
                           <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 border flex justify-between items-center gap-2">
@@ -1271,9 +1530,11 @@ function getClaimAttachments(c) {
                           <input type="time" value={presetIn} onChange={(e) => setPresetIn(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
                           <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-1.5">
                           <button type="button" onClick={applyPresetToMonth} className={`flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium ${btnPress}`}>{t.applyPresetBtn}</button>
-                          <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className={`px-3 py-1.5 border bg-white rounded text-xs text-slate-600 ${btnPress}`}>{t.clearCalBtn}</button>
+                          <button type="button" onClick={loadSavedShiftTemplate} className={`px-2.5 py-1.5 border bg-white rounded text-xs text-slate-700 ${btnPress}`}>{t.loadTemplateBtn}</button>
+                          <button type="button" onClick={copyPrevMonthShifts} className={`px-2.5 py-1.5 border bg-white rounded text-xs text-slate-700 ${btnPress}`}>{t.copyPrevMonthBtn}</button>
+                          <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className={`px-2.5 py-1.5 border bg-white rounded text-xs text-slate-600 ${btnPress}`}>{t.clearCalBtn}</button>
                         </div>
                       </div>
                       <div className="space-y-1.5">
@@ -1480,7 +1741,7 @@ function getClaimAttachments(c) {
             {!bound ? (
               <div className="space-y-2">
                 <input placeholder="输入6位授权码 (默认888666)" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
-                <button onClick={() => { const ok = codeIn.trim() === devCode; setBound(ok); notify(ok ? "✓ 已绑定此 iPad" : "授权码错误", ok ? "ok" : "err"); }} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>绑定此 iPad</button>
+                <button onClick={() => { const ok = codeIn.trim() === devCode; setBound(ok); if (ok) { try { window.localStorage.setItem(KIOSK_STORAGE_KEY, devCode); } catch {} } notify(ok ? "✓ 已绑定此 iPad" : "授权码错误", ok ? "ok" : "err"); }} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>绑定此 iPad</button>
               </div>
             ) : (
               <div className="space-y-2.5">
