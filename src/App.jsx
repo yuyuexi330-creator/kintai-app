@@ -39,6 +39,7 @@ const APP_ID = "kintai-jp-v1";
 const ADMIN_EMAILS = ["yu252188824@gmail.com"];
 const KIOSK_STORAGE_KEY = `${APP_ID}_kiosk_bound_code`;
 const SHIFT_TEMPLATE_KEY = `${APP_ID}_shift_template`;
+const STORES = ["nishikawaguchi", "narimasu"];
 
 const T = {
   zh: {
@@ -63,6 +64,9 @@ const T = {
     empSubReq: "申请与工资单",
     addEmp: "新增员工",
     deleteEmp: "删除",
+    storeLabel: "所属店铺",
+    allStores: "全部店铺",
+    stores: { nishikawaguchi: "西川口", narimasu: "成增" },
     clockIn: "上班打卡",
     breakStart: "开始休息",
     breakEnd: "结束休息",
@@ -193,6 +197,9 @@ const T = {
     empSubReq: "申請・給与明細",
     addEmp: "社員追加",
     deleteEmp: "削除",
+    storeLabel: "所属店舗",
+    allStores: "全店舗",
+    stores: { nishikawaguchi: "西川口", narimasu: "成増" },
     clockIn: "出勤",
     breakStart: "休憩開始",
     breakEnd: "休憩終了",
@@ -480,6 +487,8 @@ function writeLocalJson(key, value) {
   const [empSubTab, setEmpSubTab] = useState("att");
   const [empAttView, setEmpAttView] = useState("list");
   const [filterMonth, setFilterMonth] = useState(jstNow().month);
+  const [filterStore, setFilterStore] = useState("");
+  const [kioskStore, setKioskStore] = useState("nishikawaguchi");
   const [now, setNow] = useState(jstNow());
   const [authInstance, setAuthInstance] = useState(null);
   const [db, setDb] = useState(null);
@@ -530,7 +539,7 @@ function writeLocalJson(key, value) {
   const [noticeGroup, setNoticeGroup] = useState("all");
   const [selectedNos, setSelectedNos] = useState([]);
   const [noticeText, setNoticeText] = useState("");
-  const [formEmp, setFormEmp] = useState({ no: "P001", name: "", email: "", type: "part", rate: 1300, commType: "daily", commRate: 600, pin: "1234" });
+  const [formEmp, setFormEmp] = useState({ no: "P001", name: "", email: "", store: "nishikawaguchi", type: "part", rate: 1300, commType: "daily", commRate: 600, pin: "1234" });
   const [noTouched, setNoTouched] = useState(false);
   const [bindNo, setBindNo] = useState("");
   const [bindPin, setBindPin] = useState("");
@@ -595,11 +604,14 @@ function writeLocalJson(key, value) {
   useEffect(() => { if (!noTouched) setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, emps) })); }, [emps, formEmp.type, noTouched]);
 
   useEffect(() => {
-    const activeEmps = emps.filter((e) => e.active !== false);
-    if (activeEmps.length > 0 && !activeEmps.some((e) => e.no === kNo)) {
-      setKNo(activeEmps[0].no);
+    const active = emps.filter((e) => e.active !== false);
+    const inStore = active.filter((e) => kioskStore === "all" || (e.store || "nishikawaguchi") === kioskStore);
+    if (inStore.length > 0 && !inStore.some((e) => e.no === kNo)) {
+      setKNo(inStore[0].no);
+    } else if (inStore.length === 0) {
+      setKNo("");
     }
-  }, [emps, kNo]);
+  }, [emps, kioskStore, kNo]);
 
   useEffect(() => {
     try {
@@ -715,6 +727,7 @@ function writeLocalJson(key, value) {
         name: bindNo.trim().toUpperCase(),
         email: emailLower,
         authUid: user.uid,
+        store: "nishikawaguchi",
         type: "part",
         rate: 1300,
         commType: "daily",
@@ -731,8 +744,8 @@ function writeLocalJson(key, value) {
     await runAction("demo", async () => {
       const m = now.month;
       for (const e of [
-        { no: "F001", name: "佐藤 健太", email: "", type: "full", rate: 320000, commType: "monthly", commRate: 15000, pin: "1234", active: true },
-        { no: "P001", name: "林 美咲", email: "", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
+        { no: "F001", name: "佐藤 健太", email: "", store: "nishikawaguchi", type: "full", rate: 320000, commType: "monthly", commRate: 15000, pin: "1234", active: true },
+        { no: "P001", name: "林 美咲", email: "", store: "narimasu", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
       ]) await saveDoc("employees", e.no, e);
       for (const a of [
         { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "18:00", status: "正常" },
@@ -764,6 +777,7 @@ function writeLocalJson(key, value) {
       if (emps.some((item) => (item.no || "").toUpperCase() === cleanNo)) return notify(`工号 ${cleanNo} 已存在`, "err");
       await saveDoc("employees", cleanNo, {
         no: cleanNo, name: formEmp.name.trim(), email: formEmp.email.trim().toLowerCase(),
+        store: formEmp.store || "nishikawaguchi",
         type: formEmp.type, rate: +formEmp.rate, commType: formEmp.commType,
         commRate: +formEmp.commRate, pin: formEmp.pin || "1234", active: true,
       });
@@ -1151,11 +1165,17 @@ function writeLocalJson(key, value) {
     });
   };
 
+  const matchStore = (empNo) => {
+    if (!filterStore) return true;
+    const emp = emps.find((x) => x.no === empNo);
+    return (emp?.store || "nishikawaguchi") === filterStore;
+  };
+
   const calcPayroll = async () => {
     if (!isAdmin) return;
     await runAction("calcPayroll", async () => {
       const m = filterMonth || now.month;
-      const activeEmps = emps.filter((e) => e.active !== false);
+      const activeEmps = emps.filter((e) => e.active !== false && matchStore(e.no));
       for (const e of activeEmps) {
         const myAtt = atts.filter((a) => a.no === e.no && a.month === m);
         let wh = 0, oth = 0, nh = 0;
@@ -1177,15 +1197,17 @@ function writeLocalJson(key, value) {
   };
 
   const exportAttendanceCsv = () => {
-    const targetAtts = filterMonth ? atts.filter((a) => a.month === filterMonth) : atts;
+    const targetAtts = atts.filter((a) => (!filterMonth || a.month === filterMonth) && matchStore(a.no));
     const rows = [
-      ["日期", "月份", "工号", "姓名", "雇佣类型", "出勤状态", "上班打卡", "休息开始", "休息结束", "下班打卡", "实工(h)", "加班(h)", "深夜(h)"],
+      ["日期", "月份", "店铺", "工号", "姓名", "雇佣类型", "出勤状态", "上班打卡", "休息开始", "休息结束", "下班打卡", "实工(h)", "加班(h)", "深夜(h)"],
       ...targetAtts.map((a) => {
         const emp = emps.find((x) => x.no === a.no);
+        const stKey = emp?.store || "nishikawaguchi";
         const c = calcHours(a, emp?.type);
         return [
           a.date || "",
           a.month || "",
+          t.stores[stKey] || stKey,
           a.no || "",
           a.name || "",
           emp?.type === "full" ? t.fullTime : t.partTime,
@@ -1202,17 +1224,21 @@ function writeLocalJson(key, value) {
     ];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
-    a.download = `attendance_${filterMonth || "all"}.csv`;
+    a.download = `attendance_${filterStore || "allStores"}_${filterMonth || "all"}.csv`;
     a.click();
     notify("✓ 考勤明细 CSV 已开始下载");
   };
 
   const exportCsv = () => {
-    const targetSlips = filterMonth ? slips.filter((s) => s.month === filterMonth) : slips;
-    const rows = [["月份", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态"], ...targetSlips.map((s) => [s.month, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认"])];
+    const targetSlips = slips.filter((s) => (!filterMonth || s.month === filterMonth) && matchStore(s.no));
+    const rows = [["月份", "店铺", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态"], ...targetSlips.map((s) => {
+      const emp = emps.find((x) => x.no === s.no);
+      const stKey = emp?.store || "nishikawaguchi";
+      return [s.month, t.stores[stKey] || stKey, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认"];
+    })];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
-    a.download = `payroll_${filterMonth || now.month}.csv`;
+    a.download = `payroll_${filterStore || "allStores"}_${filterMonth || now.month}.csv`;
     a.click();
     notify("✓ 工资 CSV 已开始下载");
   };
@@ -1271,9 +1297,10 @@ function writeLocalJson(key, value) {
     return false;
   }) : [];
 
-  const filteredAtts = filterMonth ? atts.filter((a) => a.month === filterMonth) : atts;
-  const filteredReqs = filterMonth ? reqs.filter((r) => (r.date || r.offDate || "").startsWith(filterMonth)) : reqs;
-  const filteredSlips = filterMonth ? slips.filter((s) => s.month === filterMonth) : slips;
+  const filteredEmps = filterStore ? emps.filter((e) => (e.store || "nishikawaguchi") === filterStore) : emps;
+  const filteredAtts = atts.filter((a) => (!filterMonth || a.month === filterMonth) && matchStore(a.no));
+  const filteredReqs = reqs.filter((r) => (!filterMonth || (r.date || r.offDate || "").startsWith(filterMonth)) && matchStore(r.no));
+  const filteredSlips = slips.filter((s) => (!filterMonth || s.month === filterMonth) && matchStore(s.no));
   const monthGrid = buildMonthGrid(shiftMonth);
   const currentAttGrid = buildMonthGrid(now.month);
   const myAttByDate = Object.fromEntries(myMonthAtts.map((a) => [a.date, a]));
@@ -1281,20 +1308,24 @@ function writeLocalJson(key, value) {
   const isShiftOverdue = now.dayNum > shiftDeadlineDay;
 
   const activeEmps = emps.filter((e) => e.active !== false);
+  const kioskEmps = activeEmps.filter((e) => kioskStore === "all" || (e.store || "nishikawaguchi") === kioskStore);
   const todayAtts = atts.filter((a) => a.date === now.date);
   const workingList = todayAtts
     .filter((a) => a.inTime && !a.outTime)
     .map((a) => {
       const emp = emps.find((x) => x.no === a.no);
+      const stKey = emp?.store || "nishikawaguchi";
       const onBreak = Boolean(a.bStart && !a.bEnd);
       return {
         no: a.no,
         name: emp?.name || a.name || a.no,
+        store: stKey,
         inTime: a.inTime,
         bStart: a.bStart,
         onBreak,
       };
     });
+  const kioskWorkingList = workingList.filter((item) => kioskStore === "all" || item.store === kioskStore);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 text-sm">
@@ -1407,6 +1438,10 @@ function writeLocalJson(key, value) {
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <select value={filterStore} onChange={(e) => setFilterStore(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white">
+                  <option value="">{t.allStores}</option>
+                  {STORES.map((st) => <option key={st} value={st}>{t.stores[st]}</option>)}
+                </select>
                 <span className="text-xs text-slate-500">{t.monthFilterLabel}:</span>
                 <input type="month" value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
                 {filterMonth && <button type="button" onClick={() => setFilterMonth("")} className="px-2 py-1 border rounded text-xs bg-white">{t.allMonths}</button>}
@@ -1417,10 +1452,13 @@ function writeLocalJson(key, value) {
 
             {tab === "empTab" && (
               <div className="space-y-4">
-                <form onSubmit={addEmp} className="bg-white p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-8 gap-2">
+                <form onSubmit={addEmp} className="bg-white p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-9 gap-2">
                   <input placeholder="员工编号" value={formEmp.no} onChange={(e) => { setNoTouched(true); setFormEmp({ ...formEmp, no: e.target.value.toUpperCase() }); }} className="border rounded px-2 py-1.5 font-mono" />
                   <input placeholder="姓名" value={formEmp.name} onChange={(e) => setFormEmp({ ...formEmp, name: e.target.value })} className="border rounded px-2 py-1.5" />
                   <input type="email" placeholder="员工登录邮箱" value={formEmp.email} onChange={(e) => setFormEmp({ ...formEmp, email: e.target.value })} className="border rounded px-2 py-1.5" />
+                  <select value={formEmp.store} onChange={(e) => setFormEmp({ ...formEmp, store: e.target.value })} className="border rounded px-2 py-1.5 bg-white">
+                    {STORES.map((st) => <option key={st} value={st}>{t.stores[st]}</option>)}
+                  </select>
                   <select value={formEmp.type} onChange={(e) => handleTypeChange(e.target.value)} className="border rounded px-2 py-1.5 bg-white">
                     <option value="part">パート(时薪)</option>
                     <option value="full">正社員(月薪)</option>
@@ -1431,15 +1469,21 @@ function writeLocalJson(key, value) {
                   <button type="submit" disabled={busyKey === "addEmp"} className={`bg-blue-600 text-white rounded px-3 py-1.5 ${btnPress}`}>{busyKey === "addEmp" ? t.submitting : t.addEmp}</button>
                 </form>
                 <div className="bg-white rounded-xl border divide-y">
-                  {emps.map((e) => (
-                    <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
-                      <span><strong>{e.no}</strong> {e.name} ({e.type === "full" ? t.fullTime : t.partTime}) · {e.email || t.unboundEmail} · ¥{Number(e.rate || 0).toLocaleString()} · {t.trafficShort}¥{e.commRate} · PIN:{e.pin}</span>
-                      <div className="flex gap-1.5">
-                        <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className={`text-xs px-2 py-1 border rounded ${btnPress}`}>{e.active ? t.active : t.inactive}</button>
-                        <button onClick={() => deleteEmp(e)} className={`text-xs px-2 py-1 border border-rose-200 text-rose-600 rounded ${btnPress}`}>{t.deleteEmp}</button>
+                  {filteredEmps.map((e) => {
+                    const stKey = e.store || "nishikawaguchi";
+                    return (
+                      <div key={e.no} className="p-3 flex flex-wrap justify-between items-center gap-2">
+                        <span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold mr-1.5">{t.stores[stKey] || stKey}</span>
+                          <strong>{e.no}</strong> {e.name} ({e.type === "full" ? t.fullTime : t.partTime}) · {e.email || t.unboundEmail} · ¥{Number(e.rate || 0).toLocaleString()} · {t.trafficShort}¥{e.commRate} · PIN:{e.pin}
+                        </span>
+                        <div className="flex gap-1.5">
+                          <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className={`text-xs px-2 py-1 border rounded ${btnPress}`}>{e.active ? t.active : t.inactive}</button>
+                          <button onClick={() => deleteEmp(e)} className={`text-xs px-2 py-1 border border-rose-200 text-rose-600 rounded ${btnPress}`}>{t.deleteEmp}</button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1507,12 +1551,16 @@ function writeLocalJson(key, value) {
                   {t.manualAttBtn}
                 </button>
                 <div className="bg-white rounded-xl border divide-y">
-                  {filteredAtts.length === 0 ? <div className="p-4 text-xs text-slate-400">当前月份暂无考勤记录</div> : filteredAtts.map((a) => {
+                  {filteredAtts.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无考勤记录</div> : filteredAtts.map((a) => {
                     const emp = emps.find((x) => x.no === a.no);
+                    const stKey = emp?.store || "nishikawaguchi";
                     const c = calcHours(a, emp?.type);
                     return (
                       <div key={a.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
-                        <span>{a.date} · <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})</span>
+                        <span>
+                          {a.date} · <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">{t.stores[stKey] || stKey}</span>
+                          <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})
+                        </span>
                         <div className="flex items-center gap-3">
                           <span className="font-mono text-xs">
                             {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"}
@@ -1548,7 +1596,7 @@ function writeLocalJson(key, value) {
 
             {tab === "reqTab" && (
               <div className="bg-white rounded-xl border divide-y">
-                {filteredReqs.length === 0 ? <div className="p-4 text-xs text-slate-400">当前月份暂无申请记录</div> : filteredReqs.map((r) => {
+                {filteredReqs.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无申请记录</div> : filteredReqs.map((r) => {
                   const detail = formatReqDetail(r, t);
                   return (
                     <div key={r.id} className="p-3 flex justify-between items-center gap-2">
@@ -1571,10 +1619,10 @@ function writeLocalJson(key, value) {
             {tab === "payTab" && (
               <div className="space-y-3">
                 <button disabled={busyKey === "calcPayroll"} onClick={calcPayroll} className={`px-4 py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
-                  {busyKey === "calcPayroll" ? t.submitting : `生成/刷新 ${filterMonth || now.month} 工资单`}
+                  {busyKey === "calcPayroll" ? t.submitting : `生成/刷新 ${filterMonth || now.month} 工资单${filterStore ? `（${t.stores[filterStore]}）` : ""}`}
                 </button>
                 <div className="bg-white rounded-xl border divide-y">
-                  {filteredSlips.length === 0 ? <div className="p-4 text-xs text-slate-400">当前月份暂无工资单</div> : filteredSlips.map((s) => (
+                  {filteredSlips.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无工资单</div> : filteredSlips.map((s) => (
                     <div key={s.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
                       <div><strong>{s.no} {s.name}</strong> ({s.month} · v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
                       <div className="flex items-center gap-2 text-xs">
@@ -1667,7 +1715,9 @@ function writeLocalJson(key, value) {
                   <div className="flex justify-between items-start">
                     <div>
                       <div className="font-bold text-base">{myEmp.no} {myEmp.name}</div>
-                      <div className="text-xs text-slate-500">{myEmp.type === "full" ? t.fullTime : t.partTime} · {now.month}</div>
+                      <div className="text-xs text-slate-500">
+                        {t.stores[myEmp.store || "nishikawaguchi"] || (myEmp.store || "nishikawaguchi")} · {myEmp.type === "full" ? t.fullTime : t.partTime} · {now.month}
+                      </div>
                     </div>
                     <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">¥{Number(myEmp.rate || 0).toLocaleString()}</span>
                   </div>
@@ -2101,6 +2151,27 @@ function writeLocalJson(key, value) {
           <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
             <div className="md:col-span-7 bg-white p-5 rounded-xl border space-y-4">
               <div className="font-bold text-center text-base">{t.kiosk}</div>
+
+              <div className="flex flex-wrap gap-1.5 justify-center">
+                {[...STORES, "all"].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setKioskStore(st);
+                      const list = activeEmps.filter((e) => st === "all" || (e.store || "nishikawaguchi") === st);
+                      setKNo(list[0]?.no || "");
+                      setKMsg("");
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${btnPress} ${
+                      kioskStore === st ? "bg-slate-900 text-white border-slate-900" : "bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    {st === "all" ? t.allStores : t.stores[st]}
+                  </button>
+                ))}
+              </div>
+
               {!bound ? (
                 <div className="space-y-2 max-w-sm mx-auto">
                   <input placeholder="输入6位授权码 (默认888666)" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
@@ -2110,14 +2181,15 @@ function writeLocalJson(key, value) {
                 <div className="space-y-3.5">
                   <div className="space-y-1.5">
                     <div className="text-xs font-semibold text-slate-600">{t.selectEmpHint}</div>
-                    {activeEmps.length === 0 ? (
-                      <div className="p-3 rounded-lg bg-slate-50 border text-xs text-slate-400">暂无在职员工</div>
+                    {kioskEmps.length === 0 ? (
+                      <div className="p-3 rounded-lg bg-slate-50 border text-xs text-slate-400">当前店铺暂无在职员工</div>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-52 overflow-y-auto p-1">
-                        {activeEmps.map((emp) => {
+                        {kioskEmps.map((emp) => {
                           const selected = kNo === emp.no;
                           const rec = todayAtts.find((a) => a.no === emp.no);
                           const isWorking = Boolean(rec?.inTime && !rec?.outTime);
+                          const stKey = emp.store || "nishikawaguchi";
                           return (
                             <button
                               key={emp.no}
@@ -2131,13 +2203,19 @@ function writeLocalJson(key, value) {
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <span className="font-mono text-xs font-bold">{emp.no}</span>
-                                {isWorking && (
+                                {isWorking ? (
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
                                     selected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-700"
                                   }`}>
                                     {t.workingBadge}
                                   </span>
-                                )}
+                                ) : kioskStore === "all" ? (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                    selected ? "bg-white/20 text-white" : "bg-slate-200/70 text-slate-600"
+                                  }`}>
+                                    {t.stores[stKey]}
+                                  </span>
+                                ) : null}
                               </div>
                               <div className="font-semibold text-sm truncate mt-0.5">{emp.name}</div>
                             </button>
@@ -2176,20 +2254,20 @@ function writeLocalJson(key, value) {
               <div className="flex items-center justify-between">
                 <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-                  <span>{t.onDutyTitle}</span>
+                  <span>{t.onDutyTitle}{kioskStore !== "all" ? `（${t.stores[kioskStore]}）` : ""}</span>
                 </div>
                 <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                  {workingList.length} 人
+                  {kioskWorkingList.length} 人
                 </span>
               </div>
 
-              {workingList.length === 0 ? (
+              {kioskWorkingList.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed">
                   {t.onDutyEmpty}
                 </div>
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {workingList.map((item) => (
+                  {kioskWorkingList.map((item) => (
                     <div
                       key={item.no}
                       onClick={() => { if (bound) { setKNo(item.no); setKMsg(""); } }}
@@ -2201,6 +2279,11 @@ function writeLocalJson(key, value) {
                         <div className="font-semibold text-sm text-slate-900 truncate">
                           <span className="font-mono text-xs text-slate-500 mr-1.5">{item.no}</span>
                           {item.name}
+                          {kioskStore === "all" && (
+                            <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">
+                              {t.stores[item.store] || item.store}
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs font-mono text-slate-500 mt-0.5">
                           {t.workShort}: {item.inTime}
