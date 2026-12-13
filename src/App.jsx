@@ -47,6 +47,7 @@ const T = {
     emp: "员工个人端",
     kiosk: "iPad 打卡终端",
     demo: "一键初始化测试数据",
+    attCsv: "导出考勤 CSV",
     csv: "导出工资 CSV",
     empTab: "员工管理",
     shiftTab: "排班日程",
@@ -166,6 +167,7 @@ const T = {
     emp: "従業員マイページ",
     kiosk: "iPad 打刻端末",
     demo: "テストデータ初期化",
+    attCsv: "勤怠 CSV 出力",
     csv: "給与 CSV 出力",
     empTab: "社員管理",
     shiftTab: "シフト日程",
@@ -999,6 +1001,37 @@ function writeLocalJson(key, value) {
     });
   };
 
+  const exportAttendanceCsv = () => {
+    const targetAtts = filterMonth ? atts.filter((a) => a.month === filterMonth) : atts;
+    const rows = [
+      ["日期", "月份", "工号", "姓名", "雇佣类型", "出勤状态", "上班打卡", "休息开始", "休息结束", "下班打卡", "实工(h)", "加班(h)", "深夜(h)"],
+      ...targetAtts.map((a) => {
+        const emp = emps.find((x) => x.no === a.no);
+        const c = calcHours(a, emp?.type);
+        return [
+          a.date || "",
+          a.month || "",
+          a.no || "",
+          a.name || "",
+          emp?.type === "full" ? t.fullTime : t.partTime,
+          t.attStatus[a.status] || a.status || "",
+          a.inTime || "",
+          a.bStart || "",
+          a.bEnd || "",
+          a.outTime || "",
+          c.work,
+          c.ot,
+          c.night,
+        ];
+      }),
+    ];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
+    a.download = `attendance_${filterMonth || "all"}.csv`;
+    a.click();
+    notify("✓ 考勤明细 CSV 已开始下载");
+  };
+
   const exportCsv = () => {
     const targetSlips = filterMonth ? slips.filter((s) => s.month === filterMonth) : slips;
     const rows = [["月份", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态"], ...targetSlips.map((s) => [s.month, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认"])];
@@ -1144,8 +1177,8 @@ function writeLocalJson(key, value) {
             </select>
             <input type="date" value={manualAttForm.date} onChange={(e) => setManualAttForm((prev) => ({ ...prev, date: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
             <div className="grid grid-cols-2 gap-2">
-              <input type="time" value={manualAttForm.inTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, inTime: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
-              <input type="time" value={manualAttForm.outTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, outTime: e.target.value }))} className="w-full border rounded px-2.5 py-1.5" />
+              <input type="time" value={manualAttForm.inTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, inTime: e.target.value }))} className="border rounded px-2.5 py-1.5" />
+              <input type="time" value={manualAttForm.outTime} onChange={(e) => setManualAttForm((prev) => ({ ...prev, outTime: e.target.value }))} className="border rounded px-2.5 py-1.5" />
             </div>
             <select value={manualAttForm.status} onChange={(e) => setManualAttForm((prev) => ({ ...prev, status: e.target.value }))} className="w-full border rounded px-2.5 py-1.5 bg-white">
               {Object.keys(t.attStatus).map((k) => <option key={k} value={k}>{t.attStatus[k]}</option>)}
