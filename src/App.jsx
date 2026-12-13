@@ -5,8 +5,7 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signInWithPopup,
-  GoogleAuthProvider,
+  sendPasswordResetEmail,
   signOut,
 } from "firebase/auth";
 import {
@@ -40,6 +39,13 @@ const ADMIN_EMAILS = ["yu252188824@gmail.com"];
 const KIOSK_STORAGE_KEY = `${APP_ID}_kiosk_bound_code`;
 const SHIFT_TEMPLATE_KEY = `${APP_ID}_shift_template`;
 const STORES = ["nishikawaguchi", "narimasu"];
+
+// 如需开启自动发邮件提醒，在 https://www.emailjs.com 免费注册后填入以下三项（或在后台“截止日与通知”页直接填写保存）：
+const DEFAULT_EMAILJS = {
+  serviceId: "",
+  templateId: "",
+  publicKey: "",
+};
 
 const T = {
   zh: {
@@ -159,7 +165,7 @@ const T = {
     payDeadlineHint: "工资确认截止日",
     shiftDeadlineHint: "排班提交截止日",
     overdueBadge: "已过截止日",
-    noticeTitle: "发送通知",
+    noticeTitle: "发送通知（同步发送邮件提醒）",
     targetGroupLabel: "通知对象",
     groups: { all: "全员", full: "正社員", part: "パート", custom: "指定员工" },
     noticeMsgPlaceholder: "输入通知内容（如：请于25日前确认本月工资单）",
@@ -294,7 +300,7 @@ const T = {
     payDeadlineHint: "給与確定締切",
     shiftDeadlineHint: "シフト提出締切",
     overdueBadge: "締切超過",
-    noticeTitle: "お知らせ送信",
+    noticeTitle: "お知らせ送信（メール通知連動）",
     targetGroupLabel: "送信対象",
     groups: { all: "全員", full: "正社員", part: "パート", custom: "指定社員" },
     noticeMsgPlaceholder: "お知らせ内容（例：25日までに給与明細を確認してください）",
@@ -313,6 +319,30 @@ const T = {
     attStatus: { 正常: "通常", 补卡已批: "打刻修正済", 调休: "振替休日", 调休补班: "振替出勤", 有薪休假: "有給休暇" },
   },
 };
+
+async function sendMailViaEmailJs(cfg, { toEmail, toName, subject, message }) {
+  if (!cfg?.serviceId || !cfg?.templateId || !cfg?.publicKey || !toEmail) return false;
+  try {
+    const res = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        service_id: cfg.serviceId,
+        template_id: cfg.templateId,
+        user_id: cfg.publicKey,
+        template_params: {
+          to_email: toEmail,
+          to_name: toName || toEmail,
+          subject,
+          message,
+        },
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 function escapeCsvCell(v) {
   const s = v === null || v === undefined ? "" : String(v);
@@ -513,7 +543,7 @@ function writeLocalJson(key, value) {
   const notify = (text, type = "ok") => {
     setBanner({ text, type });
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = setTimeout(() => setBanner(null), 4000);
+    bannerTimerRef.current = setTimeout(() => setBanner(null), 4500);
   };
 
   const runAction = async (key, fn) => {
@@ -532,8 +562,10 @@ function writeLocalJson(key, value) {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [isRegister, setIsRegister] = useState(false);
+  const [authMode, setAuthMode] = useState("login"); // "login" | "register" | "reset"
   const [authError, setAuthError] = useState("");
+  const [authInfo, setAuthInfo] = useState("");
+
   const [emps, setEmps] = useState([]);
   const [atts, setAtts] = useState([]);
   const [reqs, setReqs] = useState([]);
@@ -545,6 +577,7 @@ function writeLocalJson(key, value) {
   const [bound, setBound] = useState(false);
   const [payDeadlineDay, setPayDeadlineDay] = useState(25);
   const [shiftDeadlineDay, setShiftDeadlineDay] = useState(20);
+  const [emailCfg, setEmailCfg] = useState(DEFAULT_EMAILJS);
   const [noticeGroup, setNoticeGroup] = useState("all");
   const [selectedNos, setSelectedNos] = useState([]);
   const [noticeText, setNoticeText] = useState("");
@@ -680,21 +713,31 @@ function writeLocalJson(key, value) {
       }
     });
 
+    const u10 = onSnapshot(doc(db, `${base}/config/emailjs`), (snap) => {
+      if (snap.exists()) {
+        setEmailCfg({
+          serviceId: snap.data().serviceId || DEFAULT_EMAILJS.serviceId,
+          templateId: snap.data().templateId || DEFAULT_EMAILJS.templateId,
+          publicKey: snap.data().publicKey || DEFAULT_EMAILJS.publicKey,
+        });
+      }
+    });
+
     const u7 = onSnapshot(collection(db, `${base}/notices`), (snap) => setNotices(sortDesc(snap)));
 
     if (isAdmin || isKioskLockedMode) {
       const u2 = onSnapshot(collection(db, `${base}/attendance`), (snap) => setAtts(sortDesc(snap)));
       if (!isAdmin) {
-        return () => { u1(); u2(); u7(); u8(); u9(); };
+        return () => { u1(); u2(); u7(); u8(); u9(); u10(); };
       }
       const u3 = onSnapshot(collection(db, `${base}/requests`), (snap) => setReqs(sortDesc(snap)));
       const u4 = onSnapshot(collection(db, `${base}/shifts`), (snap) => setShifts(sortDesc(snap)));
       const u5 = onSnapshot(collection(db, `${base}/commute_claims`), (snap) => setCommClaims(sortDesc(snap)));
       const u6 = onSnapshot(collection(db, `${base}/payslips`), (snap) => setSlips(snap.docs.map((d) => d.data())));
-      return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
+      return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); u10(); };
     }
 
-    return () => { u1(); u7(); u8(); u9(); };
+    return () => { u1(); u7(); u8(); u9(); u10(); };
   }, [db, user, isAdmin, isKioskLockedMode]);
 
   useEffect(() => {
@@ -710,21 +753,41 @@ function writeLocalJson(key, value) {
   }, [db, user, isAdmin, isKioskLockedMode, myEmp?.no]);
 
   const handleEmailAuth = async (e) => {
-    e.preventDefault(); setAuthError("");
-    if (!authInstance) return;
-    try {
-      if (isRegister) await createUserWithEmailAndPassword(authInstance, email.trim(), password);
-      else await signInWithEmailAndPassword(authInstance, email.trim(), password);
-    } catch (err) { setAuthError(err?.message || "登录失败"); }
-  };
-
-  const handleGoogleLogin = async () => {
+    e.preventDefault();
     setAuthError("");
-    try { await signInWithPopup(authInstance, new GoogleAuthProvider()); } catch (err) { setAuthError(err?.message || "Google 登录失败"); }
+    setAuthInfo("");
+    if (!authInstance) return;
+    const targetEmail = email.trim();
+    try {
+      if (authMode === "reset") {
+        if (!targetEmail) return setAuthError("请输入您的工作邮箱");
+        await sendPasswordResetEmail(authInstance, targetEmail);
+        setAuthInfo(`✓ 密码重置邮件已发送至 ${targetEmail}，请查收邮箱（含垃圾邮件箱）并点击链接设置新密码。`);
+        return;
+      }
+      if (authMode === "register") {
+        await createUserWithEmailAndPassword(authInstance, targetEmail, password);
+      } else {
+        await signInWithEmailAndPassword(authInstance, targetEmail, password);
+      }
+    } catch (err) {
+      setAuthError(err?.message || "操作失败，请检查邮箱与密码");
+    }
   };
 
   const saveDoc = async (col, id, data) => { if (db) await setDoc(doc(db, `artifacts/${APP_ID}/public/data/${col}`, id), data, { merge: true }); };
   const removeDoc = async (col, id) => { if (db) await deleteDoc(doc(db, `artifacts/${APP_ID}/public/data/${col}`, id)); };
+
+  const notifyAdminByEmail = async (subject, message) => {
+    const adminTo = ADMIN_EMAILS[0];
+    if (!adminTo) return false;
+    return sendMailViaEmailJs(emailCfg, {
+      toEmail: adminTo,
+      toName: "管理员",
+      subject,
+      message,
+    });
+  };
 
   const handleBindSelf = async (e) => {
     e.preventDefault();
@@ -835,6 +898,11 @@ function writeLocalJson(key, value) {
       const sDay = Math.min(31, Math.max(1, Number(shiftDeadlineDay) || 20));
       setPayDeadlineDay(pDay); setShiftDeadlineDay(sDay);
       await saveDoc("config", "deadlines", { payDeadlineDay: pDay, shiftDeadlineDay: sDay });
+      await saveDoc("config", "emailjs", {
+        serviceId: (emailCfg.serviceId || "").trim(),
+        templateId: (emailCfg.templateId || "").trim(),
+        publicKey: (emailCfg.publicKey || "").trim(),
+      });
       notify(t.deadlinesSaved);
     });
   };
@@ -844,12 +912,38 @@ function writeLocalJson(key, value) {
     if (!isAdmin || !noticeText.trim()) return;
     await runAction("sendNotice", async () => {
       const id = `N_${Date.now()}`;
+      const cleanMsg = noticeText.trim();
       await saveDoc("notices", id, {
         id, targetGroup: noticeGroup, targetNos: noticeGroup === "custom" ? selectedNos : [],
-        message: noticeText.trim(), readBy: [], createdAt: now.full,
+        message: cleanMsg, readBy: [], createdAt: now.full,
       });
+
+      const recipients = emps.filter((emp) => {
+        if (emp.active === false || !emp.email) return false;
+        if (noticeGroup === "all") return true;
+        if (noticeGroup === "full") return emp.type === "full";
+        if (noticeGroup === "part") return emp.type === "part";
+        if (noticeGroup === "custom") return selectedNos.includes(emp.no);
+        return false;
+      });
+
+      let mailedCount = 0;
+      for (const emp of recipients) {
+        const ok = await sendMailViaEmailJs(emailCfg, {
+          toEmail: emp.email,
+          toName: `${emp.no} ${emp.name}`,
+          subject: "【考勤系统通知】管理员发布了一条新通知",
+          message: `${emp.name} 您好：\n\n${cleanMsg}\n\n发送时间：${now.full}\n请登录考勤系统查看详情。`,
+        });
+        if (ok) mailedCount++;
+      }
+
       setNoticeText("");
-      notify(t.noticeSent);
+      notify(
+        mailedCount > 0
+          ? `${t.noticeSent}（已同步发送 ${mailedCount} 封邮件提醒）`
+          : t.noticeSent
+      );
     });
   };
 
@@ -998,6 +1092,10 @@ function writeLocalJson(key, value) {
         })),
         note: shiftNote.trim(), status: "pending", createdAt: now.full,
       });
+      await notifyAdminByEmail(
+        `【排班提交】${myEmp.no} ${myEmp.name} 提交了 ${shiftMonth} 排班`,
+        `员工：${myEmp.no} ${myEmp.name}\n月份：${shiftMonth}\n出勤天数：${dates.length} 天\n备注：${shiftNote.trim() || "无"}\n提交时间：${now.full}`
+      );
       setShiftNote("");
       notify(t.shiftSubmitted);
     });
@@ -1079,6 +1177,10 @@ function writeLocalJson(key, value) {
         status: "pending",
         createdAt: now.full,
       });
+      await notifyAdminByEmail(
+        `【交通费申请】${myEmp.no} ${myEmp.name} 申请报销 ¥${commForm.amount}`,
+        `员工：${myEmp.no} ${myEmp.name}\n报销月份：${commForm.month}\n金额：¥${commForm.amount}\n区间/说明：${commForm.route.trim() || "无"}\n提交时间：${now.full}`
+      );
       setCommForm({ ...commForm, route: "" });
       setCommFiles([]);
       notify(t.commSubmitted);
@@ -1091,7 +1193,12 @@ function writeLocalJson(key, value) {
     await runAction("submitReq", async () => {
       const targetDate = reqForm.cat === "comp" ? reqForm.offDate : reqForm.date;
       const id = `R${Date.now()}`;
-      await saveDoc("requests", id, { id, no: myEmp.no, name: myEmp.name, ...reqForm, date: targetDate, status: "pending" });
+      const payload = { id, no: myEmp.no, name: myEmp.name, ...reqForm, date: targetDate, status: "pending" };
+      await saveDoc("requests", id, payload);
+      await notifyAdminByEmail(
+        `【考勤申请】${myEmp.no} ${myEmp.name} 提交了${t.cats[reqForm.cat] || reqForm.cat}`,
+        `员工：${myEmp.no} ${myEmp.name}\n类型：${t.cats[reqForm.cat] || reqForm.cat}\n日期：${formatReqSummaryDate(payload, t)}\n详情：${formatReqDetail(payload, t) || "无"}\n提交时间：${now.full}`
+      );
       setReqForm((prev) => ({ ...prev, reason: "" }));
       notify(t.reqSubmitted);
     });
@@ -1288,23 +1395,69 @@ function writeLocalJson(key, value) {
             <div className="font-bold text-lg text-slate-900">{isKioskLockedMode ? t.kiosk : t.title}</div>
             <div className="text-xs text-slate-500 font-mono">{now.full}</div>
           </div>
-          <button onClick={handleGoogleLogin} className={`w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-800 ${btnPress}`}>
-            使用 Google 账号登录
-          </button>
-          <div className="text-center text-xs text-slate-400">或使用邮箱密码</div>
-          <form onSubmit={handleEmailAuth} className="space-y-2.5">
-            <input type="email" required placeholder="工作邮箱" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border rounded-xl px-3 py-2" />
-            <input type="password" required minLength={6} placeholder="密码（至少6位）" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full border rounded-xl px-3 py-2" />
+
+          <form onSubmit={handleEmailAuth} className="space-y-3">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-slate-600">工作邮箱</div>
+              <input
+                type="email"
+                required
+                placeholder="example@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full border rounded-xl px-3 py-2"
+              />
+            </div>
+
+            {authMode !== "reset" && (
+              <div className="space-y-1">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-medium text-slate-600">密码</span>
+                  {authMode === "login" && (
+                    <button
+                      type="button"
+                      onClick={() => { setAuthMode("reset"); setAuthError(""); setAuthInfo(""); }}
+                      className="text-blue-600 hover:underline"
+                    >
+                      忘记密码？
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="密码（至少6位）"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full border rounded-xl px-3 py-2"
+                />
+              </div>
+            )}
+
             <button type="submit" className={`w-full py-2.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 ${btnPress}`}>
-              {isRegister ? "注册新账号" : "登录"}
+              {authMode === "reset" ? "发送重置密码邮件" : authMode === "register" ? "注册新账号" : "登录"}
             </button>
           </form>
-          <div className="text-center">
-            <button type="button" onClick={() => setIsRegister(!isRegister)} className="text-xs text-blue-600 underline">
-              {isRegister ? "已有账号？去登录" : "首次使用？注册邮箱账号"}
-            </button>
+
+          <div className="flex justify-between items-center text-xs pt-1">
+            {authMode === "reset" ? (
+              <button type="button" onClick={() => { setAuthMode("login"); setAuthError(""); setAuthInfo(""); }} className="text-blue-600 underline mx-auto">
+                返回邮箱密码登录
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { setAuthMode(authMode === "register" ? "login" : "register"); setAuthError(""); setAuthInfo(""); }}
+                className="text-blue-600 underline mx-auto"
+              >
+                {authMode === "register" ? "已有账号？去登录" : "首次使用？注册邮箱账号"}
+              </button>
+            )}
           </div>
-          {authError && <div className="p-2.5 rounded-lg bg-rose-50 text-rose-700 text-xs">{authError}</div>}
+
+          {authInfo && <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs">{authInfo}</div>}
+          {authError && <div className="p-2.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs">{authError}</div>}
         </div>
       </div>
     );
@@ -1698,46 +1851,54 @@ function writeLocalJson(key, value) {
             )}
 
             {tab === "noticeTab" && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <form onSubmit={saveDeadlines} className="bg-white p-4 rounded-xl border space-y-3">
-                  <div className="font-bold">{t.deadlineTitle}</div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.payDeadlineDay}</div>
-                    <input type="number" min={1} max={31} value={payDeadlineDay} onChange={(e) => setPayDeadlineDay(e.target.value)} className="w-full border rounded px-3 py-1.5" />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.shiftDeadlineDay}</div>
-                    <input type="number" min={1} max={31} value={shiftDeadlineDay} onChange={(e) => setShiftDeadlineDay(e.target.value)} className="w-full border rounded px-3 py-1.5" />
-                  </div>
-                  <button type="submit" disabled={busyKey === "saveDeadlines"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>{busyKey === "saveDeadlines" ? t.submitting : t.saveDeadlines}</button>
-                </form>
-
-                <form onSubmit={sendNotice} className="bg-white p-4 rounded-xl border space-y-3">
-                  <div className="font-bold">{t.noticeTitle}</div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.targetGroupLabel}</div>
-                    <select value={noticeGroup} onChange={(e) => setNoticeGroup(e.target.value)} className="w-full border rounded px-3 py-1.5 bg-white">
-                      <option value="all">{t.groups.all}</option>
-                      <option value="full">{t.groups.full}</option>
-                      <option value="part">{t.groups.part}</option>
-                      <option value="custom">{t.groups.custom}</option>
-                    </select>
-                  </div>
-                  {noticeGroup === "custom" && (
-                    <div className="flex flex-wrap gap-1.5 p-2 bg-slate-50 rounded-lg border">
-                      {emps.map((emp) => {
-                        const checked = selectedNos.includes(emp.no);
-                        return (
-                          <button key={emp.no} type="button" onClick={() => setSelectedNos((prev) => prev.includes(emp.no) ? prev.filter((x) => x !== emp.no) : [...prev, emp.no])} className={`px-2 py-1 rounded text-xs border ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700"}`}>
-                            {emp.no} {emp.name}
-                          </button>
-                        );
-                      })}
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <form onSubmit={saveDeadlines} className="bg-white p-4 rounded-xl border space-y-3">
+                    <div className="font-bold">{t.deadlineTitle} & 邮件提醒配置</div>
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">{t.payDeadlineDay}</div>
+                      <input type="number" min={1} max={31} value={payDeadlineDay} onChange={(e) => setPayDeadlineDay(e.target.value)} className="w-full border rounded px-3 py-1.5" />
                     </div>
-                  )}
-                  <textarea rows={2} placeholder={t.noticeMsgPlaceholder} value={noticeText} onChange={(e) => setNoticeText(e.target.value)} className="w-full border rounded px-3 py-1.5" />
-                  <button type="submit" disabled={busyKey === "sendNotice"} className={`w-full py-2 bg-emerald-600 text-white rounded-lg ${btnPress}`}>{busyKey === "sendNotice" ? t.submitting : t.sendNoticeBtn}</button>
-                </form>
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">{t.shiftDeadlineDay}</div>
+                      <input type="number" min={1} max={31} value={shiftDeadlineDay} onChange={(e) => setShiftDeadlineDay(e.target.value)} className="w-full border rounded px-3 py-1.5" />
+                    </div>
+                    <div className="pt-2 border-t space-y-2">
+                      <div className="text-xs font-semibold text-slate-700">EmailJS 自动发信参数（可选，填写后自动发邮件）</div>
+                      <input placeholder="Service ID (如 service_xxxx)" value={emailCfg.serviceId} onChange={(e) => setEmailCfg({ ...emailCfg, serviceId: e.target.value })} className="w-full border rounded px-2.5 py-1.5 text-xs font-mono" />
+                      <input placeholder="Template ID (如 template_xxxx)" value={emailCfg.templateId} onChange={(e) => setEmailCfg({ ...emailCfg, templateId: e.target.value })} className="w-full border rounded px-2.5 py-1.5 text-xs font-mono" />
+                      <input placeholder="Public Key (如 user_xxxx)" value={emailCfg.publicKey} onChange={(e) => setEmailCfg({ ...emailCfg, publicKey: e.target.value })} className="w-full border rounded px-2.5 py-1.5 text-xs font-mono" />
+                    </div>
+                    <button type="submit" disabled={busyKey === "saveDeadlines"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>{busyKey === "saveDeadlines" ? t.submitting : t.saveDeadlines}</button>
+                  </form>
+
+                  <form onSubmit={sendNotice} className="bg-white p-4 rounded-xl border space-y-3">
+                    <div className="font-bold">{t.noticeTitle}</div>
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">{t.targetGroupLabel}</div>
+                      <select value={noticeGroup} onChange={(e) => setNoticeGroup(e.target.value)} className="w-full border rounded px-3 py-1.5 bg-white">
+                        <option value="all">{t.groups.all}</option>
+                        <option value="full">{t.groups.full}</option>
+                        <option value="part">{t.groups.part}</option>
+                        <option value="custom">{t.groups.custom}</option>
+                      </select>
+                    </div>
+                    {noticeGroup === "custom" && (
+                      <div className="flex flex-wrap gap-1.5 p-2 bg-slate-50 rounded-lg border">
+                        {emps.map((emp) => {
+                          const checked = selectedNos.includes(emp.no);
+                          return (
+                            <button key={emp.no} type="button" onClick={() => setSelectedNos((prev) => prev.includes(emp.no) ? prev.filter((x) => x !== emp.no) : [...prev, emp.no])} className={`px-2 py-1 rounded text-xs border ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700"}`}>
+                              {emp.no} {emp.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <textarea rows={3} placeholder={t.noticeMsgPlaceholder} value={noticeText} onChange={(e) => setNoticeText(e.target.value)} className="w-full border rounded px-3 py-1.5" />
+                    <button type="submit" disabled={busyKey === "sendNotice"} className={`w-full py-2 bg-emerald-600 text-white rounded-lg ${btnPress}`}>{busyKey === "sendNotice" ? t.submitting : t.sendNoticeBtn}</button>
+                  </form>
+                </div>
               </div>
             )}
 
