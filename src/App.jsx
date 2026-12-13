@@ -51,6 +51,10 @@ const T = {
     payTab: "工资结算",
     noticeTab: "截止日与通知",
     devTab: "iPad 授权",
+    empSubAtt: "考勤与明细",
+    empSubShift: "下月排班",
+    empSubComm: "交通费凭证",
+    empSubReq: "申请与工资单",
     addEmp: "新增员工",
     clockIn: "上班打卡",
     breakStart: "开始休息",
@@ -111,14 +115,14 @@ const T = {
     myShiftsTitle: "我的已提交排班日程",
     daysUnit: "天",
     weekdays: ["日", "一", "二", "三", "四", "五", "六"],
-    commFormTitle: "提交交通费凭证（支持截图 / PDF）",
+    commFormTitle: "提交交通费凭证（最多上传 3 张截图 / PDF）",
     commMonthLabel: "报销月份",
     commAmountLabel: "金额 (円)",
     commRoutePlaceholder: "乘车区间/说明（如：川口〜新宿 定期券）",
-    commFileLabel: "上传截图或 PDF 文件",
+    commFileLabel: "上传截图或 PDF 文件（最多 3 个）",
     submitComm: "提交交通费凭证",
     commSubmitted: "✓ 交通费凭证已上传",
-    viewReceipt: "预览凭证",
+    viewReceipt: "凭证",
     noCommList: "暂无交通费凭证记录",
     deadlineTitle: "每月截止日期设置",
     payDeadlineDay: "工资确认截止日（每月几号）",
@@ -158,6 +162,10 @@ const T = {
     payTab: "給与計算",
     noticeTab: "締切・通知",
     devTab: "iPad 認証",
+    empSubAtt: "勤怠・明細",
+    empSubShift: "来月シフト",
+    empSubComm: "交通費証憑",
+    empSubReq: "申請・給与明細",
     addEmp: "社員追加",
     clockIn: "出勤",
     breakStart: "休憩開始",
@@ -218,14 +226,14 @@ const T = {
     myShiftsTitle: "提出済みのシフト日程",
     daysUnit: "日",
     weekdays: ["日", "月", "火", "水", "木", "金", "土"],
-    commFormTitle: "交通費証憑の提出（画像・PDF対応）",
+    commFormTitle: "交通費証憑の提出（最大3枚・画像/PDF対応）",
     commMonthLabel: "対象月",
     commAmountLabel: "金額 (円)",
     commRoutePlaceholder: "区間・備考（例：川口〜新宿 定期代）",
-    commFileLabel: "スクリーンショットまたはPDFを選択",
+    commFileLabel: "スクリーンショットまたはPDFを選択（最大3件）",
     submitComm: "交通費証憑を送信",
     commSubmitted: "✓ 交通費証憑を送信しました",
-    viewReceipt: "証憑を見る",
+    viewReceipt: "証憑",
     noCommList: "交通費証憑の提出はまだありません",
     deadlineTitle: "毎月の締切日設定",
     payDeadlineDay: "給与確定締切日（毎月何日）",
@@ -348,7 +356,7 @@ async function compressImageFile(file) {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxSide = 1200;
+      const maxSide = 960;
       let { width, height } = img;
       if (width > maxSide || height > maxSide) {
         if (width >= height) {
@@ -364,17 +372,26 @@ async function compressImageFile(file) {
       canvas.height = height;
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0, width, height);
-      resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.75), mimeType: "image/jpeg" });
+      resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.65), mimeType: "image/jpeg" });
     };
     img.onerror = () => resolve({ dataUrl: src, mimeType: file.type });
     img.src = src;
   });
 }
 
-export default function App() {
+function getClaimAttachments(c) {
+  if (Array.isArray(c.files) && c.files.length > 0) return c.files;
+  if (c.fileUrl) return [{ fileName: c.fileName || "receipt", fileType: c.fileType || "", fileUrl: c.fileUrl }];
+  return [];
+}export default function App() {
+  const isKioskLockedMode =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("mode") === "kiosk";
+
   const [lang, setLang] = useState("zh");
-  const [portal, setPortal] = useState("emp");
+  const [portal, setPortal] = useState(isKioskLockedMode ? "kiosk" : "emp");
   const [tab, setTab] = useState("empTab");
+  const [empSubTab, setEmpSubTab] = useState("att");
   const [now, setNow] = useState(jstNow());
   const [authInstance, setAuthInstance] = useState(null);
   const [db, setDb] = useState(null);
@@ -382,8 +399,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [syncOk, setSyncOk] = useState(false);
 
-  // 醒目反馈提示与防连点状态
-  const [banner, setBanner] = useState(null); // { type: "ok" | "err", text: string }
+  const [banner, setBanner] = useState(null);
   const [busyKey, setBusyKey] = useState("");
   const lockRef = useRef(false);
   const bannerTimerRef = useRef(null);
@@ -443,11 +459,13 @@ export default function App() {
   const [presetOut, setPresetOut] = useState("18:00");
   const [shiftNote, setShiftNote] = useState("");
   const [commForm, setCommForm] = useState({ month: jstNow().month, amount: 6000, route: "" });
-  const [commFile, setCommFile] = useState(null);
+  const [commFiles, setCommFiles] = useState([]);
   const [previewDoc, setPreviewDoc] = useState(null);
 
   const t = T[lang];
-  const isAdmin = Boolean(user?.email && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes(user.email.toLowerCase()));
+  const isAdmin =
+    !isKioskLockedMode &&
+    Boolean(user?.email && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes(user.email.toLowerCase()));
   const myEmp = emps.find(
     (e) =>
       (user?.email && e.email && e.email.trim().toLowerCase() === user.email.trim().toLowerCase()) ||
@@ -464,11 +482,16 @@ export default function App() {
       setAuthInstance(auth); setDb(getFirestore(app)); setStorage(getStorage(app));
       return onAuthStateChanged(auth, (u) => {
         setUser(u);
-        if (u && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes((u.email || "").toLowerCase())) setPortal("admin");
-        else if (u) setPortal("emp");
+        if (isKioskLockedMode) {
+          setPortal("kiosk");
+        } else if (u && ADMIN_EMAILS.map((x) => x.toLowerCase()).includes((u.email || "").toLowerCase())) {
+          setPortal("admin");
+        } else if (u) {
+          setPortal("emp");
+        }
       });
     } catch { setSyncOk(false); }
-  }, []);
+  }, [isKioskLockedMode]);
 
   useEffect(() => {
     if (!db || !user) {
@@ -664,41 +687,76 @@ export default function App() {
     });
   };
 
+  const handleSelectCommFiles = (e) => {
+    const picked = Array.from(e.target.files || []);
+    if (!picked.length) return;
+    setCommFiles((prev) => {
+      const merged = [...prev, ...picked];
+      if (merged.length > 3) notify("最多只能上传 3 张凭证，已自动截取前 3 张", "err");
+      return merged.slice(0, 3);
+    });
+    e.target.value = "";
+  };
+
   const submitCommClaim = async (e) => {
     e.preventDefault();
-    if (!myEmp || !commFile) return;
+    if (!myEmp || commFiles.length === 0) return;
     await runAction("submitComm", async () => {
       const id = `C_${commForm.month}_${myEmp.no}_${Date.now()}`;
-      let fileUrl = "";
-      let mimeType = commFile.type || "application/octet-stream";
-      let uploadedToStorage = false;
+      const uploadedFiles = [];
+      let totalSize = 0;
 
-      if (storage) {
-        try {
-          const sRef = ref(storage, `commute/${myEmp.no}/${id}_${commFile.name}`);
-          await uploadBytes(sRef, commFile);
-          fileUrl = await getDownloadURL(sRef);
-          uploadedToStorage = true;
-        } catch {
-          uploadedToStorage = false;
+      for (let i = 0; i < commFiles.length; i++) {
+        const file = commFiles[i];
+        let fileUrl = "";
+        let mimeType = file.type || "application/octet-stream";
+        let uploadedToStorage = false;
+
+        if (storage) {
+          try {
+            const sRef = ref(storage, `commute/${myEmp.no}/${id}_${i}_${file.name}`);
+            await uploadBytes(sRef, file);
+            fileUrl = await getDownloadURL(sRef);
+            uploadedToStorage = true;
+          } catch {
+            uploadedToStorage = false;
+          }
         }
+
+        if (!uploadedToStorage) {
+          const compressed = await compressImageFile(file);
+          fileUrl = compressed.dataUrl;
+          mimeType = compressed.mimeType;
+          totalSize += fileUrl.length;
+        }
+
+        uploadedFiles.push({
+          fileName: file.name,
+          fileType: mimeType,
+          fileUrl,
+        });
       }
 
-      if (!uploadedToStorage) {
-        const compressed = await compressImageFile(commFile);
-        fileUrl = compressed.dataUrl;
-        mimeType = compressed.mimeType;
-        if (fileUrl.length > 900000) {
-          throw new Error("文件过大，请在 Firebase Storage 开启读写规则后上传");
-        }
+      if (totalSize > 900000) {
+        throw new Error("3张文件总大小超过限制，请压缩后再试或在 Firebase Storage 开启权限");
       }
 
       await saveDoc("commute_claims", id, {
-        id, month: commForm.month, no: myEmp.no, name: myEmp.name, amount: +commForm.amount,
-        route: commForm.route.trim(), fileName: commFile.name, fileType: mimeType,
-        fileUrl, status: "pending", createdAt: now.full,
+        id,
+        month: commForm.month,
+        no: myEmp.no,
+        name: myEmp.name,
+        amount: +commForm.amount,
+        route: commForm.route.trim(),
+        files: uploadedFiles,
+        fileName: uploadedFiles[0]?.fileName || "",
+        fileType: uploadedFiles[0]?.fileType || "",
+        fileUrl: uploadedFiles[0]?.fileUrl || "",
+        status: "pending",
+        createdAt: now.full,
       });
-      setCommForm({ ...commForm, route: "" }); setCommFile(null);
+      setCommForm({ ...commForm, route: "" });
+      setCommFiles([]);
       notify(t.commSubmitted);
     });
   };
@@ -774,7 +832,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-sm text-slate-800">
         <div className="w-full max-w-sm bg-white p-6 rounded-2xl border shadow-sm space-y-4">
           <div className="text-center space-y-1">
-            <div className="font-bold text-lg text-slate-900">{t.title}</div>
+            <div className="font-bold text-lg text-slate-900">{isKioskLockedMode ? t.kiosk : t.title}</div>
             <div className="text-xs text-slate-500 font-mono">{now.full}</div>
           </div>
           <button onClick={handleGoogleLogin} className={`w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-800 ${btnPress}`}>
@@ -797,9 +855,7 @@ export default function App() {
         </div>
       </div>
     );
-  }
-
-  const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
+  }const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
   const myMonthAtts = myAtts.filter((a) => a.month === now.month);
   const myMonthHours = +myMonthAtts
     .filter((a) => !(a.status || "").includes("调休(不扣薪)"))
@@ -833,27 +889,34 @@ export default function App() {
       <header className="bg-white border-b p-3 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-bold text-base text-slate-900">{t.title}</span>
+            <span className="font-bold text-base text-slate-900">
+              {isKioskLockedMode || portal === "kiosk" ? t.kiosk : t.title}
+            </span>
             <span className={`text-xs px-2 py-0.5 rounded-full ${syncOk ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
               {syncOk ? "云端已连接" : "同步中..."}
             </span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-              {isAdmin ? "角色：管理员" : myEmp ? `员工：${myEmp.no} ${myEmp.name}` : `账号：${user.email}`}
-            </span>
+            {!isKioskLockedMode && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                {isAdmin ? "角色：管理员" : myEmp ? `员工：${myEmp.no} ${myEmp.name}` : `账号：${user.email}`}
+              </span>
+            )}
           </div>
           <div className="text-xs text-slate-500 font-mono">{now.full}</div>
         </div>
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {isAdmin && <button onClick={() => setPortal("admin")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "admin" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.admin}</button>}
-          <button onClick={() => setPortal("emp")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "emp" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.emp}</button>
-          <button onClick={() => setPortal("kiosk")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "kiosk" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.kiosk}</button>
+          {isAdmin && (
+            <>
+              <button onClick={() => setPortal("admin")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "admin" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.admin}</button>
+              <button onClick={() => setPortal("emp")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "emp" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.emp}</button>
+              <button onClick={() => setPortal("kiosk")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "kiosk" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.kiosk}</button>
+              <button disabled={busyKey === "demo"} onClick={initDemo} className={`px-2.5 py-1.5 rounded bg-emerald-600 text-white ${btnPress}`}>{busyKey === "demo" ? t.submitting : t.demo}</button>
+            </>
+          )}
           <button onClick={() => setLang(lang === "zh" ? "ja" : "zh")} className={`px-2.5 py-1.5 rounded border ${btnPress}`}>{lang === "zh" ? "日本語" : "中文"}</button>
-          {isAdmin && <button disabled={busyKey === "demo"} onClick={initDemo} className={`px-2.5 py-1.5 rounded bg-emerald-600 text-white ${btnPress}`}>{busyKey === "demo" ? t.submitting : t.demo}</button>}
           <button onClick={() => signOut(authInstance)} className={`px-2.5 py-1.5 rounded border text-rose-600 ${btnPress}`}>退出</button>
         </div>
       </header>
 
-      {/* 醒目操作回执条 */}
       {banner && (
         <div className="max-w-5xl mx-auto px-4 pt-3">
           <div className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex justify-between items-center shadow-sm border ${
@@ -945,24 +1008,31 @@ export default function App() {
 
             {tab === "commTab" && (
               <div className="bg-white rounded-xl border divide-y">
-                {commClaims.length === 0 ? <div className="p-4 text-xs text-slate-400">{t.noCommList}</div> : commClaims.map((c) => (
-                  <div key={c.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
-                    <div className="space-y-1">
-                      <div><strong>{c.no} {c.name}</strong> · {c.month} · <strong className="text-blue-700">¥{Number(c.amount || 0).toLocaleString()}</strong>{c.route ? ` · ${c.route}` : ""}</div>
-                      {c.fileUrl && (
-                        <button type="button" onClick={() => setPreviewDoc(c)} className="text-xs text-blue-600 underline font-medium">
-                          {t.viewReceipt} ({c.fileName || "file"})
-                        </button>
-                      )}
-                    </div>
-                    {c.status === "pending" ? (
-                      <div className="flex gap-1.5 shrink-0">
-                        <button onClick={() => { saveDoc("commute_claims", c.id, { status: "approved" }); notify("✓ 已批准交通费凭证"); }} className={`px-2.5 py-1 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.approve}</button>
-                        <button onClick={() => { saveDoc("commute_claims", c.id, { status: "rejected" }); notify("✓ 已驳回交通费凭证"); }} className={`px-2.5 py-1 bg-rose-600 text-white rounded text-xs ${btnPress}`}>{t.reject}</button>
+                {commClaims.length === 0 ? <div className="p-4 text-xs text-slate-400">{t.noCommList}</div> : commClaims.map((c) => {
+                  const files = getClaimAttachments(c);
+                  return (
+                    <div key={c.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
+                      <div className="space-y-1">
+                        <div><strong>{c.no} {c.name}</strong> · {c.month} · <strong className="text-blue-700">¥{Number(c.amount || 0).toLocaleString()}</strong>{c.route ? ` · ${c.route}` : ""}</div>
+                        {files.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {files.map((f, idx) => (
+                              <button key={idx} type="button" onClick={() => setPreviewDoc(f)} className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 underline font-medium">
+                                {t.viewReceipt} {idx + 1} ({f.fileName || "file"})
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    ) : <span className="text-xs text-slate-500 shrink-0">{t.statuses[c.status] || c.status}</span>}
-                  </div>
-                ))}
+                      {c.status === "pending" ? (
+                        <div className="flex gap-1.5 shrink-0">
+                          <button onClick={() => { saveDoc("commute_claims", c.id, { status: "approved" }); notify("✓ 已批准交通费凭证"); }} className={`px-2.5 py-1 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.approve}</button>
+                          <button onClick={() => { saveDoc("commute_claims", c.id, { status: "rejected" }); notify("✓ 已驳回交通费凭证"); }} className={`px-2.5 py-1 bg-rose-600 text-white rounded text-xs ${btnPress}`}>{t.reject}</button>
+                        </div>
+                      ) : <span className="text-xs text-slate-500 shrink-0">{t.statuses[c.status] || c.status}</span>}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -1066,8 +1136,14 @@ export default function App() {
             )}
 
             {tab === "devTab" && (
-              <div className="bg-white p-4 rounded-xl border space-y-2">
+              <div className="bg-white p-4 rounded-xl border space-y-2.5">
                 <div>当前 iPad 授权码： <strong className="text-lg font-mono text-blue-600">{devCode}</strong></div>
+                <div className="text-xs text-slate-500">
+                  独立打卡终端专用网址（iPad 收藏此链接即可，完全屏蔽管理员和员工后台）：
+                  <div className="mt-1 p-2 bg-slate-50 border rounded font-mono text-slate-800 break-all">
+                    {typeof window !== "undefined" ? `${window.location.origin}/?mode=kiosk` : "/?mode=kiosk"}
+                  </div>
+                </div>
                 <div className="flex gap-2">
                   <button onClick={async () => { const code = String(Math.floor(100000 + Math.random() * 900000)); setDevCode(code); await saveDoc("config", "device", { code }); notify(`✓ 已刷新授权码：${code}`); }} className={`px-3 py-1.5 bg-blue-600 text-white rounded text-xs ${btnPress}`}>刷新授权码</button>
                   <button onClick={() => { setBound(false); notify("✓ 已撤销当前设备授权"); }} className={`px-3 py-1.5 border rounded text-xs ${btnPress}`}>撤销当前设备授权</button>
@@ -1075,9 +1151,7 @@ export default function App() {
               </div>
             )}
           </>
-        )}
-
-        {portal === "emp" && (
+        )}{!isKioskLockedMode && portal === "emp" && (
           <div className="max-w-md mx-auto space-y-4">
             {!myEmp ? (
               <form onSubmit={handleBindSelf} className="bg-white p-4 rounded-xl border space-y-2.5 text-xs">
@@ -1126,225 +1200,281 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">{t.myRecords}</div>
-                  {myAtts.length === 0 ? (
-                    <div className="text-xs text-slate-400">暂无考勤记录</div>
-                  ) : (
-                    myAtts.map((a) => {
-                      const c = calcHours(a);
-                      const dayPay = calcDayPay(a, myEmp);
-                      return (
-                        <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 border flex justify-between items-center gap-2">
-                          <div className="space-y-0.5">
-                            <div className="font-semibold text-xs">{a.date} · <span className="text-slate-500">{t.attStatus[a.status] || a.status}</span></div>
-                            <div className="text-[11px] font-mono text-slate-500">{t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}</div>
-                          </div>
-                          <div className="text-right font-mono">
-                            <div className="text-xs font-bold text-slate-800">{c.work}h</div>
-                            {myEmp.type !== "full" && <div className="text-xs font-bold text-emerald-700">¥{dayPay.toLocaleString()}</div>}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+                <div className="grid grid-cols-4 gap-1.5 bg-white p-1.5 rounded-xl border">
+                  {[
+                    { key: "att", label: t.empSubAtt },
+                    { key: "shift", label: t.empSubShift },
+                    { key: "comm", label: t.empSubComm },
+                    { key: "req", label: t.empSubReq },
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setEmpSubTab(item.key)}
+                      className={`py-2 px-1 rounded-lg text-xs font-semibold text-center ${btnPress} ${
+                        empSubTab === item.key ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
 
-                <form onSubmit={submitShiftPlan} className="bg-white p-4 rounded-xl border space-y-3">
-                  <div className="flex justify-between items-center gap-2 flex-wrap">
-                    <span className="font-bold">{t.shiftFormTitle}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-mono ${isShiftOverdue ? "bg-rose-100 text-rose-700" : "bg-blue-50 text-blue-700"}`}>
-                      {t.shiftDeadlineHint}: {shiftDeadlineDay}日 {isShiftOverdue ? `(${t.overdueBadge})` : ""}
-                    </span>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.targetMonth}</div>
-                    <input type="month" value={shiftMonth} onChange={(e) => { setShiftMonth(e.target.value); setShiftMap({}); setSelectedCalDate(""); }} className="w-full border rounded px-2.5 py-1.5" />
-                  </div>
-                  <div className="p-2.5 bg-slate-50 rounded-xl border space-y-2">
-                    <div className="text-xs font-semibold text-slate-700">{t.quickPresetTitle}</div>
-                    <div className="flex gap-1 justify-between">
-                      {t.weekdays.map((wLabel, dow) => {
-                        const checked = presetDays.includes(dow);
-                        return <button key={dow} type="button" onClick={() => setPresetDays((prev) => prev.includes(dow) ? prev.filter((x) => x !== dow) : [...prev, dow])} className={`w-8 h-8 rounded-lg text-xs font-semibold border ${btnPress} ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600"}`}>{wLabel}</button>;
-                      })}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input type="time" value={presetIn} onChange={(e) => setPresetIn(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
-                      <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
-                    </div>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={applyPresetToMonth} className={`flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium ${btnPress}`}>{t.applyPresetBtn}</button>
-                      <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className={`px-3 py-1.5 border bg-white rounded text-xs text-slate-600 ${btnPress}`}>{t.clearCalBtn}</button>
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="text-xs text-slate-500">{t.calTip}</div>
-                    <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
-                      {t.weekdays.map((w, idx) => <div key={idx} className={idx === 0 ? "text-rose-500" : idx === 6 ? "text-blue-500" : ""}>{w}</div>)}
-                    </div>
-                    <div className="grid grid-cols-7 gap-1">
-                      {monthGrid.map((cell, idx) => {
-                        if (!cell) return <div key={idx} className="h-12" />;
-                        const item = shiftMap[cell.date];
-                        const isSelected = selectedCalDate === cell.date;
+                {empSubTab === "att" && (
+                  <div className="bg-white p-4 rounded-xl border space-y-2">
+                    <div className="font-bold">{t.myRecords}</div>
+                    {myAtts.length === 0 ? (
+                      <div className="text-xs text-slate-400">暂无考勤记录</div>
+                    ) : (
+                      myAtts.map((a) => {
+                        const c = calcHours(a);
+                        const dayPay = calcDayPay(a, myEmp);
                         return (
-                          <button key={cell.date} type="button" onClick={() => toggleCalendarDay(cell.date)} className={`h-12 rounded-lg border p-1 flex flex-col items-center justify-center text-center ${btnPress} ${item ? "bg-emerald-50 border-emerald-400 text-emerald-900" : "bg-white border-slate-200 text-slate-600"} ${isSelected ? "ring-2 ring-blue-500" : ""}`}>
-                            <span className="text-xs font-bold leading-none">{cell.day}</span>
-                            {item ? <span className="text-[10px] font-mono leading-tight mt-0.5">{item.inTime}</span> : <span className="text-[10px] text-slate-300 mt-0.5">-</span>}
-                          </button>
+                          <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 border flex justify-between items-center gap-2">
+                            <div className="space-y-0.5">
+                              <div className="font-semibold text-xs">{a.date} · <span className="text-slate-500">{t.attStatus[a.status] || a.status}</span></div>
+                              <div className="text-[11px] font-mono text-slate-500">{t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}</div>
+                            </div>
+                            <div className="text-right font-mono">
+                              <div className="text-xs font-bold text-slate-800">{c.work}h</div>
+                              {myEmp.type !== "full" && <div className="text-xs font-bold text-emerald-700">¥{dayPay.toLocaleString()}</div>}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {empSubTab === "shift" && (
+                  <div className="space-y-4">
+                    <form onSubmit={submitShiftPlan} className="bg-white p-4 rounded-xl border space-y-3">
+                      <div className="flex justify-between items-center gap-2 flex-wrap">
+                        <span className="font-bold">{t.shiftFormTitle}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-mono ${isShiftOverdue ? "bg-rose-100 text-rose-700" : "bg-blue-50 text-blue-700"}`}>
+                          {t.shiftDeadlineHint}: {shiftDeadlineDay}日 {isShiftOverdue ? `(${t.overdueBadge})` : ""}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.targetMonth}</div>
+                        <input type="month" value={shiftMonth} onChange={(e) => { setShiftMonth(e.target.value); setShiftMap({}); setSelectedCalDate(""); }} className="w-full border rounded px-2.5 py-1.5" />
+                      </div>
+                      <div className="p-2.5 bg-slate-50 rounded-xl border space-y-2">
+                        <div className="text-xs font-semibold text-slate-700">{t.quickPresetTitle}</div>
+                        <div className="flex gap-1 justify-between">
+                          {t.weekdays.map((wLabel, dow) => {
+                            const checked = presetDays.includes(dow);
+                            return <button key={dow} type="button" onClick={() => setPresetDays((prev) => prev.includes(dow) ? prev.filter((x) => x !== dow) : [...prev, dow])} className={`w-8 h-8 rounded-lg text-xs font-semibold border ${btnPress} ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600"}`}>{wLabel}</button>;
+                          })}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input type="time" value={presetIn} onChange={(e) => setPresetIn(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
+                          <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="border rounded px-2 py-1 text-xs bg-white" />
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="button" onClick={applyPresetToMonth} className={`flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium ${btnPress}`}>{t.applyPresetBtn}</button>
+                          <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className={`px-3 py-1.5 border bg-white rounded text-xs text-slate-600 ${btnPress}`}>{t.clearCalBtn}</button>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="text-xs text-slate-500">{t.calTip}</div>
+                        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
+                          {t.weekdays.map((w, idx) => <div key={idx} className={idx === 0 ? "text-rose-500" : idx === 6 ? "text-blue-500" : ""}>{w}</div>)}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {monthGrid.map((cell, idx) => {
+                            if (!cell) return <div key={idx} className="h-12" />;
+                            const item = shiftMap[cell.date];
+                            const isSelected = selectedCalDate === cell.date;
+                            return (
+                              <button key={cell.date} type="button" onClick={() => toggleCalendarDay(cell.date)} className={`h-12 rounded-lg border p-1 flex flex-col items-center justify-center text-center ${btnPress} ${item ? "bg-emerald-50 border-emerald-400 text-emerald-900" : "bg-white border-slate-200 text-slate-600"} ${isSelected ? "ring-2 ring-blue-500" : ""}`}>
+                                <span className="text-xs font-bold leading-none">{cell.day}</span>
+                                {item ? <span className="text-[10px] font-mono leading-tight mt-0.5">{item.inTime}</span> : <span className="text-[10px] text-slate-300 mt-0.5">-</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {selectedCalDate && shiftMap[selectedCalDate] && (
+                        <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
+                          <div className="flex justify-between items-center text-xs">
+                            <span className="font-semibold text-blue-900">{t.selectedDayEdit}：{selectedCalDate}</span>
+                            <button type="button" onClick={() => removeCalendarDay(selectedCalDate)} className="text-rose-600 underline">{t.removeDayBtn}</button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <input type="time" value={shiftMap[selectedCalDate].inTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], inTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white" />
+                            <input type="time" value={shiftMap[selectedCalDate].outTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], outTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                        </div>
+                      )}
+                      <input placeholder={t.shiftNotePlaceholder} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} className="w-full border rounded px-2.5 py-1.5" />
+                      <button type="submit" disabled={busyKey === "submitShift" || Object.keys(shiftMap).length === 0} className={`w-full py-2 bg-emerald-600 disabled:bg-slate-300 text-white rounded-lg font-medium ${btnPress}`}>
+                        {busyKey === "submitShift" ? t.submitting : `${t.submitShift}（${Object.keys(shiftMap).length}${t.daysUnit}）`}
+                      </button>
+                    </form>
+
+                    <div className="bg-white p-4 rounded-xl border space-y-2">
+                      <div className="font-bold">{t.myShiftsTitle}</div>
+                      {myShifts.length === 0 ? <div className="text-xs text-slate-400">{t.noShifts}</div> : myShifts.map((sh) => (
+                        <div key={sh.id} className="text-xs border-b pb-1.5 space-y-0.5">
+                          <div className="font-semibold">{sh.month}（{sh.items?.length || 0}{t.daysUnit}） · {t.statusLabel}：{t.shiftStatuses[sh.status] || sh.status}</div>
+                          <div className="font-mono text-slate-500">{(sh.items || []).map((it) => `${it.date.slice(5)} ${it.inTime}-${it.outTime}`).join(" / ")}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {empSubTab === "comm" && (
+                  <form onSubmit={submitCommClaim} className="bg-white p-4 rounded-xl border space-y-2.5">
+                    <div className="font-bold">{t.commFormTitle}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.commMonthLabel}</div>
+                        <input type="month" value={commForm.month} onChange={(e) => setCommForm({ ...commForm, month: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.commAmountLabel}</div>
+                        <input type="number" required value={commForm.amount} onChange={(e) => setCommForm({ ...commForm, amount: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                      </div>
+                    </div>
+                    <input placeholder={t.commRoutePlaceholder} value={commForm.route} onChange={(e) => setCommForm({ ...commForm, route: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">{t.commFileLabel}（已选 {commFiles.length}/3）</div>
+                      {commFiles.length < 3 && (
+                        <input type="file" accept="image/*,application/pdf" multiple onChange={handleSelectCommFiles} className="w-full border rounded px-2 py-1.5 text-xs bg-slate-50" />
+                      )}
+                      {commFiles.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          {commFiles.map((f, idx) => (
+                            <div key={idx} className="flex justify-between items-center text-xs bg-slate-50 border rounded px-2.5 py-1">
+                              <span className="truncate pr-2">{idx + 1}. {f.name}</span>
+                              <button type="button" onClick={() => setCommFiles((prev) => prev.filter((_, i) => i !== idx))} className="text-rose-600 shrink-0">删除</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button type="submit" disabled={busyKey === "submitComm" || commFiles.length === 0} className={`w-full py-2 bg-blue-600 disabled:bg-slate-300 text-white rounded-lg ${btnPress}`}>
+                      {busyKey === "submitComm" ? t.submitting : `${t.submitComm} (${commFiles.length}/3)`}
+                    </button>
+                    {myCommClaims.length > 0 && (
+                      <div className="pt-2 border-t space-y-2">
+                        {myCommClaims.map((c) => {
+                          const files = getClaimAttachments(c);
+                          return (
+                            <div key={c.id} className="text-xs border-b pb-1.5 space-y-1 text-slate-600">
+                              <div className="flex justify-between">
+                                <span>{c.month} · ¥{Number(c.amount || 0).toLocaleString()}</span>
+                                <span>{t.statuses[c.status] || c.status}</span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {files.map((f, idx) => (
+                                  <button key={idx} type="button" onClick={() => setPreviewDoc(f)} className="px-2 py-0.5 rounded bg-blue-50 text-blue-600 underline">
+                                    {t.viewReceipt} {idx + 1}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </form>
+                )}
+
+                {empSubTab === "req" && (
+                  <div className="space-y-4">
+                    <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
+                      <div className="font-bold">{t.reqFormTitle}</div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.reqTypeLabel}</div>
+                        <select value={reqForm.cat} onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
+                          <option value="fix">{t.cats.fix}</option>
+                          <option value="comp">{t.cats.comp}</option>
+                          <option value="paid">{t.cats.paid}</option>
+                          <option value="rate">{t.cats.rate}</option>
+                        </select>
+                      </div>
+                      {reqForm.cat === "comp" ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <div className="text-xs text-slate-500">{t.offDateLabel}</div>
+                            <input type="date" value={reqForm.offDate} onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="text-xs text-slate-500">{t.makeupDateLabel}</div>
+                            <input type="date" value={reqForm.makeupDate} onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="text-xs text-slate-500">{reqForm.cat === "fix" ? t.fixDateLabel : t.rateDateLabel}</div>
+                          <input type="date" value={reqForm.date} onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        </div>
+                      )}
+                      {reqForm.cat === "fix" && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <div className="text-xs text-slate-500">{t.startTimeLabel}</div>
+                            <input type="time" value={reqForm.inTime} onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="text-xs text-slate-500">{t.endTimeLabel}</div>
+                            <input type="time" value={reqForm.outTime} onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                          </div>
+                        </div>
+                      )}
+                      {reqForm.cat === "rate" && (
+                        <div className="space-y-1">
+                          <div className="text-xs text-slate-500">{t.newRateLabel}</div>
+                          <input type="number" value={reqForm.newRate} onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        </div>
+                      )}
+                      <input placeholder={t.reasonPlaceholder} value={reqForm.reason} onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                      <button type="submit" disabled={busyKey === "submitReq"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
+                        {busyKey === "submitReq" ? t.submitting : t.submitReq}
+                      </button>
+                    </form>
+
+                    <div className="bg-white p-4 rounded-xl border space-y-2">
+                      <div className="flex justify-between items-center gap-2 flex-wrap">
+                        <span className="font-bold">{t.mySlips}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-mono ${isPayOverdue ? "bg-rose-100 text-rose-700" : "bg-blue-50 text-blue-700"}`}>
+                          {t.payDeadlineHint}: {payDeadlineDay}日 {isPayOverdue ? `(${t.overdueBadge})` : ""}
+                        </span>
+                      </div>
+                      {mySlips.length === 0 ? <div className="text-xs text-slate-400">{t.noSlips}</div> : mySlips.map((s) => (
+                        <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
+                          <div className="flex justify-between font-bold"><span>{s.month} (v{s.ver})</span><span>¥{Number(s.total || 0).toLocaleString()}</span></div>
+                          <div className="text-xs text-slate-600">基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}</div>
+                          {s.conf ? <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div> : (
+                            <button onClick={() => { saveDoc("payslips", s.id, { conf: true, confAt: now.full }); notify("✓ 已确认工资单"); }} className={`w-full py-1.5 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.confirmSlip}</button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="bg-white p-4 rounded-xl border space-y-2">
+                      <div className="font-bold">我的申请记录</div>
+                      {myReqs.map((r) => {
+                        const detail = formatReqDetail(r, t);
+                        return (
+                          <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5 space-y-0.5">
+                            <div>{t.reqPrefix} [{t.cats[r.cat] || r.cat}] {formatReqSummaryDate(r, t)} · {t.statusLabel}：{t.statuses[r.status] || r.status}</div>
+                            {detail && <div className="font-mono text-slate-500">{detail}</div>}
+                          </div>
                         );
                       })}
                     </div>
                   </div>
-                  {selectedCalDate && shiftMap[selectedCalDate] && (
-                    <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="font-semibold text-blue-900">{t.selectedDayEdit}：{selectedCalDate}</span>
-                        <button type="button" onClick={() => removeCalendarDay(selectedCalDate)} className="text-rose-600 underline">{t.removeDayBtn}</button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input type="time" value={shiftMap[selectedCalDate].inTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], inTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white" />
-                        <input type="time" value={shiftMap[selectedCalDate].outTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], outTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white" />
-                      </div>
-                    </div>
-                  )}
-                  <input placeholder={t.shiftNotePlaceholder} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} className="w-full border rounded px-2.5 py-1.5" />
-                  <button type="submit" disabled={busyKey === "submitShift" || Object.keys(shiftMap).length === 0} className={`w-full py-2 bg-emerald-600 disabled:bg-slate-300 text-white rounded-lg font-medium ${btnPress}`}>
-                    {busyKey === "submitShift" ? t.submitting : `${t.submitShift}（${Object.keys(shiftMap).length}${t.daysUnit}）`}
-                  </button>
-                </form>
-
-                <form onSubmit={submitCommClaim} className="bg-white p-4 rounded-xl border space-y-2.5">
-                  <div className="font-bold">{t.commFormTitle}</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">{t.commMonthLabel}</div>
-                      <input type="month" value={commForm.month} onChange={(e) => setCommForm({ ...commForm, month: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">{t.commAmountLabel}</div>
-                      <input type="number" required value={commForm.amount} onChange={(e) => setCommForm({ ...commForm, amount: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                    </div>
-                  </div>
-                  <input placeholder={t.commRoutePlaceholder} value={commForm.route} onChange={(e) => setCommForm({ ...commForm, route: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.commFileLabel}</div>
-                    <input type="file" accept="image/*,application/pdf" required onChange={(e) => setCommFile(e.target.files?.[0] || null)} className="w-full border rounded px-2 py-1.5 text-xs bg-slate-50" />
-                  </div>
-                  <button type="submit" disabled={busyKey === "submitComm" || !commFile} className={`w-full py-2 bg-blue-600 disabled:bg-slate-300 text-white rounded-lg ${btnPress}`}>
-                    {busyKey === "submitComm" ? t.submitting : t.submitComm}
-                  </button>
-                  {myCommClaims.length > 0 && (
-                    <div className="pt-2 border-t space-y-1.5">
-                      {myCommClaims.map((c) => (
-                        <div key={c.id} className="text-xs flex justify-between items-center text-slate-600">
-                          <span>{c.month} · ¥{Number(c.amount || 0).toLocaleString()} ({t.statuses[c.status] || c.status})</span>
-                          {c.fileUrl && <button type="button" onClick={() => setPreviewDoc(c)} className="text-blue-600 underline">{t.viewReceipt}</button>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </form>
-
-                <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
-                  <div className="font-bold">{t.reqFormTitle}</div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-slate-500">{t.reqTypeLabel}</div>
-                    <select value={reqForm.cat} onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
-                      <option value="fix">{t.cats.fix}</option>
-                      <option value="comp">{t.cats.comp}</option>
-                      <option value="paid">{t.cats.paid}</option>
-                      <option value="rate">{t.cats.rate}</option>
-                    </select>
-                  </div>
-                  {reqForm.cat === "comp" ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.offDateLabel}</div>
-                        <input type="date" value={reqForm.offDate} onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.makeupDateLabel}</div>
-                        <input type="date" value={reqForm.makeupDate} onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">{reqForm.cat === "fix" ? t.fixDateLabel : t.rateDateLabel}</div>
-                      <input type="date" value={reqForm.date} onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                    </div>
-                  )}
-                  {reqForm.cat === "fix" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.startTimeLabel}</div>
-                        <input type="time" value={reqForm.inTime} onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })} className="w-full border rounded px-2 py-1.5" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-500">{t.endTimeLabel}</div>
-                        <input type="time" value={reqForm.outTime} onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })} className="w-full border rounded px-2 py-1.5" />
-                      </div>
-                    </div>
-                  )}
-                  {reqForm.cat === "rate" && (
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">{t.newRateLabel}</div>
-                      <input type="number" value={reqForm.newRate} onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                    </div>
-                  )}
-                  <input placeholder={t.reasonPlaceholder} value={reqForm.reason} onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
-                  <button type="submit" disabled={busyKey === "submitReq"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
-                    {busyKey === "submitReq" ? t.submitting : t.submitReq}
-                  </button>
-                </form>
-
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="flex justify-between items-center gap-2 flex-wrap">
-                    <span className="font-bold">{t.mySlips}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-mono ${isPayOverdue ? "bg-rose-100 text-rose-700" : "bg-blue-50 text-blue-700"}`}>
-                      {t.payDeadlineHint}: {payDeadlineDay}日 {isPayOverdue ? `(${t.overdueBadge})` : ""}
-                    </span>
-                  </div>
-                  {mySlips.length === 0 ? <div className="text-xs text-slate-400">{t.noSlips}</div> : mySlips.map((s) => (
-                    <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
-                      <div className="flex justify-between font-bold"><span>{s.month} (v{s.ver})</span><span>¥{Number(s.total || 0).toLocaleString()}</span></div>
-                      <div className="text-xs text-slate-600">基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}</div>
-                      {s.conf ? <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div> : (
-                        <button onClick={() => { saveDoc("payslips", s.id, { conf: true, confAt: now.full }); notify("✓ 已确认工资单"); }} className={`w-full py-1.5 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.confirmSlip}</button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">{t.myShiftsTitle}</div>
-                  {myShifts.length === 0 ? <div className="text-xs text-slate-400">{t.noShifts}</div> : myShifts.map((sh) => (
-                    <div key={sh.id} className="text-xs border-b pb-1.5 space-y-0.5">
-                      <div className="font-semibold">{sh.month}（{sh.items?.length || 0}{t.daysUnit}） · {t.statusLabel}：{t.shiftStatuses[sh.status] || sh.status}</div>
-                      <div className="font-mono text-slate-500">{(sh.items || []).map((it) => `${it.date.slice(5)} ${it.inTime}-${it.outTime}`).join(" / ")}</div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="bg-white p-4 rounded-xl border space-y-2">
-                  <div className="font-bold">我的申请记录</div>
-                  {myReqs.map((r) => {
-                    const detail = formatReqDetail(r, t);
-                    return (
-                      <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5 space-y-0.5">
-                        <div>{t.reqPrefix} [{t.cats[r.cat] || r.cat}] {formatReqSummaryDate(r, t)} · {t.statusLabel}：{t.statuses[r.status] || r.status}</div>
-                        {detail && <div className="font-mono text-slate-500">{detail}</div>}
-                      </div>
-                    );
-                  })}
-                </div>
+                )}
               </>
             )}
           </div>
         )}
 
-        {portal === "kiosk" && (
+        {(isKioskLockedMode || (portal === "kiosk" && isAdmin)) && (
           <div className="max-w-sm mx-auto bg-white p-5 rounded-xl border space-y-3">
             <div className="font-bold text-center text-base">{t.kiosk}</div>
             {!bound ? (
