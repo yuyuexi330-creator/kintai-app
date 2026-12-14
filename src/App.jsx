@@ -40,7 +40,6 @@ const KIOSK_STORAGE_KEY = `${APP_ID}_kiosk_bound_code`;
 const SHIFT_TEMPLATE_KEY = `${APP_ID}_shift_template`;
 const STORES = ["nishikawaguchi", "narimasu"];
 
-// 如需开启自动发邮件提醒，在 https://www.emailjs.com 免费注册后填入以下三项（或在后台“截止日与通知”页直接填写保存）：
 const DEFAULT_EMAILJS = {
   serviceId: "",
   templateId: "",
@@ -69,6 +68,7 @@ const T = {
     empSubComm: "交通费凭证",
     empSubReq: "申请与工资单",
     addEmp: "新增员工",
+    editEmp: "编辑",
     deleteEmp: "删除",
     storeLabel: "所属店铺",
     kioskStoreShort: "打卡店",
@@ -204,6 +204,7 @@ const T = {
     empSubComm: "交通費証憑",
     empSubReq: "申請・給与明細",
     addEmp: "社員追加",
+    editEmp: "編集",
     deleteEmp: "削除",
     storeLabel: "所属店舗",
     kioskStoreShort: "打刻店舗",
@@ -562,7 +563,7 @@ function writeLocalJson(key, value) {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [authMode, setAuthMode] = useState("login"); // "login" | "register" | "reset"
+  const [authMode, setAuthMode] = useState("login");
   const [authError, setAuthError] = useState("");
   const [authInfo, setAuthInfo] = useState("");
 
@@ -582,6 +583,7 @@ function writeLocalJson(key, value) {
   const [selectedNos, setSelectedNos] = useState([]);
   const [noticeText, setNoticeText] = useState("");
   const [formEmp, setFormEmp] = useState({ no: "P001", name: "", email: "", store: "nishikawaguchi", type: "part", rate: 1300, commType: "daily", commRate: 600, pin: "1234" });
+  const [editEmpForm, setEditEmpForm] = useState(null);
   const [noTouched, setNoTouched] = useState(false);
   const [bindNo, setBindNo] = useState("");
   const [bindPin, setBindPin] = useState("");
@@ -856,6 +858,26 @@ function writeLocalJson(key, value) {
       setNoTouched(false);
       setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, [...emps, { no: cleanNo }]), name: "", email: "" }));
       notify(`✓ 已新增员工 ${cleanNo}`);
+    });
+  };
+
+  const saveEditEmp = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !editEmpForm) return;
+    await runAction("saveEditEmp", async () => {
+      if (!editEmpForm.name.trim()) return notify("请填写员工姓名", "err");
+      await saveDoc("employees", editEmpForm.no, {
+        name: editEmpForm.name.trim(),
+        email: (editEmpForm.email || "").trim().toLowerCase(),
+        store: editEmpForm.store || "nishikawaguchi",
+        type: editEmpForm.type || "part",
+        rate: Number(editEmpForm.rate || 0),
+        commType: editEmpForm.commType || (editEmpForm.type === "full" ? "monthly" : "daily"),
+        commRate: Number(editEmpForm.commRate || 0),
+        pin: (editEmpForm.pin || "1234").trim(),
+      });
+      notify(`✓ 已更新 ${editEmpForm.no} ${editEmpForm.name.trim()} 的资料`);
+      setEditEmpForm(null);
     });
   };
 
@@ -1629,7 +1651,71 @@ function writeLocalJson(key, value) {
         </div>
       )}
 
-      <main className="max-w-5xl mx-auto p-4 space-y-4">
+      {editEmpForm && isAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setEditEmpForm(null)}>
+          <form onSubmit={saveEditEmp} className="bg-white rounded-2xl max-w-sm w-full p-4 space-y-3 border" onClick={(e) => e.stopPropagation()}>
+            <div className="font-bold text-sm">编辑员工资料（{editEmpForm.no}）</div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">姓名</div>
+                <input required value={editEmpForm.name} onChange={(e) => setEditEmpForm({ ...editEmpForm, name: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">所属店铺</div>
+                <select value={editEmpForm.store} onChange={(e) => setEditEmpForm({ ...editEmpForm, store: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
+                  {STORES.map((st) => <option key={st} value={st}>{t.stores[st]}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-0.5">
+              <div className="text-[11px] text-slate-500">员工登录邮箱（绑定后可查看个人端与收通知）</div>
+              <input type="email" placeholder="example@company.com" value={editEmpForm.email} onChange={(e) => setEditEmpForm({ ...editEmpForm, email: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">雇佣类型</div>
+                <select value={editEmpForm.type} onChange={(e) => setEditEmpForm({ ...editEmpForm, type: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
+                  <option value="part">パート(时薪)</option>
+                  <option value="full">正社員(月薪)</option>
+                </select>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">{editEmpForm.type === "full" ? "月薪 (円)" : "时薪 (円)"}</div>
+                <input type="number" required value={editEmpForm.rate} onChange={(e) => setEditEmpForm({ ...editEmpForm, rate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">交通费方式</div>
+                <select value={editEmpForm.commType} onChange={(e) => setEditEmpForm({ ...editEmpForm, commType: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
+                  <option value="daily">按出勤天数</option>
+                  <option value="monthly">按月固定</option>
+                </select>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">交通费金额 (円)</div>
+                <input type="number" required value={editEmpForm.commRate} onChange={(e) => setEditEmpForm({ ...editEmpForm, commRate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+              </div>
+            </div>
+
+            <div className="space-y-0.5">
+              <div className="text-[11px] text-slate-500">打卡 PIN 码（4位数字）</div>
+              <input maxLength={4} required value={editEmpForm.pin} onChange={(e) => setEditEmpForm({ ...editEmpForm, pin: e.target.value })} className="w-full border rounded px-2.5 py-1.5 font-mono" />
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setEditEmpForm(null)} className="flex-1 py-2 border rounded-lg text-xs">取消</button>
+              <button type="submit" disabled={busyKey === "saveEditEmp"} className={`flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold ${btnPress}`}>
+                {busyKey === "saveEditEmp" ? t.submitting : "保存修改"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}<main className="max-w-5xl mx-auto p-4 space-y-4">
         {portal === "admin" && isAdmin && (
           <>
             <div className="flex flex-wrap justify-between items-center gap-2">
@@ -1689,6 +1775,25 @@ function writeLocalJson(key, value) {
                           <strong>{e.no}</strong> {e.name} ({e.type === "full" ? t.fullTime : t.partTime}) · {e.email || t.unboundEmail} · ¥{Number(e.rate || 0).toLocaleString()} · {t.trafficShort}¥{e.commRate} · PIN:{e.pin}
                         </span>
                         <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditEmpForm({
+                                no: e.no,
+                                name: e.name || "",
+                                email: e.email || "",
+                                store: e.store || "nishikawaguchi",
+                                type: e.type || "part",
+                                rate: e.rate ?? 1300,
+                                commType: e.commType || (e.type === "full" ? "monthly" : "daily"),
+                                commRate: e.commRate ?? 0,
+                                pin: e.pin || "1234",
+                              })
+                            }
+                            className={`text-xs px-2 py-1 border border-blue-200 text-blue-600 rounded ${btnPress}`}
+                          >
+                            {t.editEmp}
+                          </button>
                           <button onClick={() => saveDoc("employees", e.no, { active: !e.active })} className={`text-xs px-2 py-1 border rounded ${btnPress}`}>{e.active ? t.active : t.inactive}</button>
                           <button onClick={() => deleteEmp(e)} className={`text-xs px-2 py-1 border border-rose-200 text-rose-600 rounded ${btnPress}`}>{t.deleteEmp}</button>
                         </div>
@@ -1918,9 +2023,7 @@ function writeLocalJson(key, value) {
               </div>
             )}
           </>
-        )}
-
-        {!isKioskLockedMode && portal === "emp" && (
+        )}{!isKioskLockedMode && portal === "emp" && (
           <div className="max-w-md mx-auto space-y-4">
             {!myEmp ? (
               <form onSubmit={handleBindSelf} className="bg-white p-4 rounded-xl border space-y-2.5 text-xs">
