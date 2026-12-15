@@ -646,6 +646,12 @@ function writeLocalJson(key, value) {
       (user?.uid && e.authUid === user.uid)
   );
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = isKioskLockedMode || portal === "kiosk" ? t.kiosk : t.title;
+    }
+  }, [t.title, t.kiosk, isKioskLockedMode, portal]);
+
   useEffect(() => { const id = setInterval(() => setNow(jstNow()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (!noTouched) setFormEmp((prev) => ({ ...prev, no: suggestNextNo(prev.type, emps) })); }, [emps, formEmp.type, noTouched]);
 
@@ -2250,4 +2256,477 @@ function writeLocalJson(key, value) {
                             <input type="time" value={presetIn} onChange={(e) => setPresetIn(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
                           </div>
                           <div className="space-y-0.5">
-                            <div className="text-[11px] text-slate-500">{t.
+                            <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                            <input type="time" value={presetOut} onChange={(e) => setPresetOut(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                            <input type="time" value={presetBStart} onChange={(e) => setPresetBStart(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                            <input type="time" value={presetBEnd} onChange={(e) => setPresetBEnd(e.target.value)} className="w-full border rounded px-2 py-1 text-xs bg-white" />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button" onClick={applyPresetToMonth} className={`flex-1 py-1.5 bg-blue-600 text-white rounded text-xs font-medium ${btnPress}`}>{t.applyPresetBtn}</button>
+                          <button type="button" onClick={loadSavedShiftTemplate} className={`px-2.5 py-1.5 border bg-white rounded text-xs text-slate-700 ${btnPress}`}>{t.loadTemplateBtn}</button>
+                          <button type="button" onClick={copyPrevMonthShifts} className={`px-2.5 py-1.5 border bg-white rounded text-xs text-slate-700 ${btnPress}`}>{t.copyPrevMonthBtn}</button>
+                          <button type="button" onClick={() => { setShiftMap({}); setSelectedCalDate(""); }} className={`px-2.5 py-1.5 border bg-white rounded text-xs text-slate-600 ${btnPress}`}>{t.clearCalBtn}</button>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="text-xs text-slate-500">{t.calTip}</div>
+                        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
+                          {t.weekdays.map((w, idx) => <div key={idx} className={idx === 0 ? "text-rose-500" : idx === 6 ? "text-blue-500" : ""}>{w}</div>)}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {monthGrid.map((cell, idx) => {
+                            if (!cell) return <div key={idx} className="h-12" />;
+                            const item = shiftMap[cell.date];
+                            const isSelected = selectedCalDate === cell.date;
+                            return (
+                              <button key={cell.date} type="button" onClick={() => toggleCalendarDay(cell.date)} className={`h-12 rounded-lg border p-1 flex flex-col items-center justify-center text-center ${btnPress} ${item ? "bg-emerald-50 border-emerald-400 text-emerald-900" : "bg-white border-slate-200 text-slate-600"} ${isSelected ? "ring-2 ring-blue-500" : ""}`}>
+                                <span className="text-xs font-bold leading-none">{cell.day}</span>
+                                {item ? <span className="text-[10px] font-mono leading-tight mt-0.5">{item.inTime}</span> : <span className="text-[10px] text-slate-300 mt-0.5">-</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {selectedCalDate && shiftMap[selectedCalDate] && (
+                        <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
+                          <div className="flex justify-between items-center text-xs">
+                            <span className="font-semibold text-blue-900">{t.selectedDayEdit}：{selectedCalDate}</span>
+                            <button type="button" onClick={() => removeCalendarDay(selectedCalDate)} className="text-rose-600 underline">{t.removeDayBtn}</button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].inTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], inTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].outTime} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], outTime: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].bStart || ""} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], bStart: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                              <input type="time" value={shiftMap[selectedCalDate].bEnd || ""} onChange={(e) => setShiftMap((prev) => ({ ...prev, [selectedCalDate]: { ...prev[selectedCalDate], bEnd: e.target.value } }))} className="border rounded px-2 py-1 text-xs bg-white w-full" />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      <input placeholder={t.shiftNotePlaceholder} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} className="w-full border rounded px-2.5 py-1.5" />
+                      <button type="submit" disabled={busyKey === "submitShift" || Object.keys(shiftMap).length === 0} className={`w-full py-2 bg-emerald-600 disabled:bg-slate-300 text-white rounded-lg font-medium ${btnPress}`}>
+                        {busyKey === "submitShift" ? t.submitting : `${t.submitShift}（${Object.keys(shiftMap).length}${t.daysUnit}）`}
+                      </button>
+                    </form>
+
+                    <div className="bg-white p-4 rounded-xl border space-y-2">
+                      <div className="font-bold">{t.myShiftsTitle}</div>
+                      {myShifts.length === 0 ? <div className="text-xs text-slate-400">{t.noShifts}</div> : myShifts.map((sh) => (
+                        <div key={sh.id} className="text-xs border-b pb-1.5 flex justify-between items-start gap-2">
+                          <div className="space-y-0.5">
+                            <div className="font-semibold">{sh.month}（{sh.items?.length || 0}{t.daysUnit}） · {t.statusLabel}：{t.shiftStatuses[sh.status] || sh.status}</div>
+                            <div className="font-mono text-slate-500">
+                              {(sh.items || []).map((it) => `${it.date.slice(5)} ${it.inTime}-${it.outTime}${it.bStart && it.bEnd ? `(休${it.bStart}-${it.bEnd})` : ""}`).join(" / ")}
+                            </div>
+                          </div>
+                          <button type="button" disabled={busyKey === `delShift_${sh.id}`} onClick={() => deleteShiftRecord(sh)} className={`px-2 py-0.5 border border-rose-200 text-rose-600 rounded shrink-0 ${btnPress}`}>
+                            {t.deleteBtn}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {empSubTab === "comm" && (
+                  <form onSubmit={submitCommClaim} className="bg-white p-4 rounded-xl border space-y-2.5">
+                    <div className="font-bold">{t.commFormTitle}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.commMonthLabel}</div>
+                        <input type="month" value={commForm.month} onChange={(e) => setCommForm({ ...commForm, month: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.commAmountLabel}</div>
+                        <input type="number" required value={commForm.amount} onChange={(e) => setCommForm({ ...commForm, amount: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                      </div>
+                    </div>
+                    <input placeholder={t.commRoutePlaceholder} value={commForm.route} onChange={(e) => setCommForm({ ...commForm, route: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-500">{t.commFileLabel}（已选 {commFiles.length}/3）</div>
+                      {commFiles.length < 3 && (
+                        <input type="file" accept="image/*,application/pdf" multiple onChange={handleSelectCommFiles} className="w-full border rounded px-2 py-1.5 text-xs bg-slate-50" />
+                      )}
+                      {commFiles.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          {commFiles.map((f, idx) => (
+                            <div key={idx} className="flex justify-between items-center text-xs bg-slate-50 border rounded px-2.5 py-1">
+                              <span className="truncate pr-2">{idx + 1}. {f.name}</span>
+                              <button type="button" onClick={() => setCommFiles((prev) => prev.filter((_, i) => i !== idx))} className="text-rose-600 shrink-0">删除</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button type="submit" disabled={busyKey === "submitComm" || commFiles.length === 0} className={`w-full py-2 bg-blue-600 disabled:bg-slate-300 text-white rounded-lg ${btnPress}`}>
+                      {busyKey === "submitComm" ? t.submitting : `${t.submitComm} (${commFiles.length}/3)`}
+                    </button>
+                    {myCommClaims.length > 0 && (
+                      <div className="pt-2 border-t space-y-2">
+                        {myCommClaims.map((c) => {
+                          const files = getClaimAttachments(c);
+                          return (
+                            <div key={c.id} className="text-xs border-b pb-1.5 space-y-1 text-slate-600">
+                              <div className="flex justify-between items-center gap-2">
+                                <span>{c.month} · ¥{Number(c.amount || 0).toLocaleString()}</span>
+                                <div className="flex items-center gap-2">
+                                  <span>{t.statuses[c.status] || c.status}</span>
+                                  <button type="button" disabled={busyKey === `delComm_${c.id}`} onClick={() => deleteCommRecord(c)} className={`px-2 py-0.5 border border-rose-200 text-rose-600 rounded ${btnPress}`}>
+                                    {t.deleteBtn}
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {files.map((f, idx) => (
+                                  <button key={idx} type="button" onClick={() => setPreviewDoc(f)} className="px-2 py-0.5 rounded bg-blue-50 text-blue-600 underline">
+                                    {t.viewReceipt} {idx + 1}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </form>
+                )}
+
+                {empSubTab === "req" && (
+                  <div className="space-y-4">
+                    <form onSubmit={submitReq} className="bg-white p-4 rounded-xl border space-y-2.5">
+                      <div className="font-bold">{t.reqFormTitle}</div>
+                      <div className="space-y-1">
+                        <div className="text-xs text-slate-500">{t.reqTypeLabel}</div>
+                        <select value={reqForm.cat} onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
+                          <option value="fix">{t.cats.fix}</option>
+                          <option value="comp">{t.cats.comp}</option>
+                          <option value="paid">{t.cats.paid}</option>
+                          <option value="rate">{t.cats.rate}</option>
+                        </select>
+                      </div>
+                      {reqForm.cat === "comp" ? (
+                        <div className="space-y-2.5">
+                          <div className="p-2.5 bg-slate-50 rounded-xl border space-y-2">
+                            <div className="text-xs font-semibold text-slate-700">{t.offPeriodTitle}</div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.offDateLabel}</div>
+                              <input type="date" value={reqForm.offDate} onChange={(e) => setReqForm({ ...reqForm, offDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                                <input type="time" value={reqForm.offInTime} onChange={(e) => setReqForm({ ...reqForm, offInTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                                <input type="time" value={reqForm.offOutTime} onChange={(e) => setReqForm({ ...reqForm, offOutTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                                <input type="time" value={reqForm.offBStart} onChange={(e) => setReqForm({ ...reqForm, offBStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                                <input type="time" value={reqForm.offBEnd} onChange={(e) => setReqForm({ ...reqForm, offBEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="p-2.5 bg-blue-50/60 rounded-xl border border-blue-200 space-y-2">
+                            <div className="text-xs font-semibold text-blue-900">{t.makeupPeriodTitle}</div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.makeupDateLabel}</div>
+                              <input type="date" value={reqForm.makeupDate} onChange={(e) => setReqForm({ ...reqForm, makeupDate: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                                <input type="time" value={reqForm.makeupInTime} onChange={(e) => setReqForm({ ...reqForm, makeupInTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                                <input type="time" value={reqForm.makeupOutTime} onChange={(e) => setReqForm({ ...reqForm, makeupOutTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                                <input type="time" value={reqForm.makeupBStart} onChange={(e) => setReqForm({ ...reqForm, makeupBStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                              <div className="space-y-0.5">
+                                <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                                <input type="time" value={reqForm.makeupBEnd} onChange={(e) => setReqForm({ ...reqForm, makeupBEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="text-xs text-slate-500">{reqForm.cat === "fix" ? t.fixDateLabel : t.rateDateLabel}</div>
+                          <input type="date" value={reqForm.date} onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        </div>
+                      )}
+                      {reqForm.cat === "fix" && (
+                        <div className="space-y-2 p-2.5 bg-slate-50 rounded-xl border">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                              <input type="time" value={reqForm.inTime} onChange={(e) => setReqForm({ ...reqForm, inTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                              <input type="time" value={reqForm.outTime} onChange={(e) => setReqForm({ ...reqForm, outTime: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakStartLabel}</div>
+                              <input type="time" value={reqForm.bStart} onChange={(e) => setReqForm({ ...reqForm, bStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.breakEndLabel}</div>
+                              <input type="time" value={reqForm.bEnd} onChange={(e) => setReqForm({ ...reqForm, bEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {reqForm.cat === "rate" && (
+                        <div className="space-y-1">
+                          <div className="text-xs text-slate-500">{t.newRateLabel}</div>
+                          <input type="number" value={reqForm.newRate} onChange={(e) => setReqForm({ ...reqForm, newRate: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        </div>
+                      )}
+                      <input placeholder={t.reasonPlaceholder} value={reqForm.reason} onChange={(e) => setReqForm({ ...reqForm, reason: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                      <button type="submit" disabled={busyKey === "submitReq"} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>
+                        {busyKey === "submitReq" ? t.submitting : t.submitReq}
+                      </button>
+                    </form>
+
+                    <div className="bg-white p-4 rounded-xl border space-y-2">
+                      <div className="flex justify-between items-center gap-2 flex-wrap">
+                        <span className="font-bold">{t.mySlips}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-mono ${isPayOverdue ? "bg-rose-100 text-rose-700" : "bg-blue-50 text-blue-700"}`}>
+                          {t.payDeadlineHint}: {payDeadlineDay}日 {isPayOverdue ? `(${t.overdueBadge})` : ""}
+                        </span>
+                      </div>
+                      {mySlips.length === 0 ? <div className="text-xs text-slate-400">{t.noSlips}</div> : mySlips.map((s) => (
+                        <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
+                          <div className="flex justify-between font-bold"><span>{s.month} (v{s.ver})</span><span>¥{Number(s.total || 0).toLocaleString()}</span></div>
+                          <div className="text-xs text-slate-600">基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}</div>
+                          {s.conf ? <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div> : (
+                            <button onClick={() => { saveDoc("payslips", s.id, { conf: true, confAt: now.full }); notify("✓ 已确认工资单"); }} className={`w-full py-1.5 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.confirmSlip}</button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="bg-white p-4 rounded-xl border space-y-2">
+                      <div className="font-bold">我的申请记录</div>
+                      {myReqs.map((r) => {
+                        const detail = formatReqDetail(r, t);
+                        return (
+                          <div key={r.id} className="text-xs text-slate-600 border-b pb-1.5 flex justify-between items-start gap-2">
+                            <div className="space-y-0.5">
+                              <div>{t.reqPrefix} [{t.cats[r.cat] || r.cat}] {formatReqSummaryDate(r, t)} · {t.statusLabel}：{t.statuses[r.status] || r.status}</div>
+                              {detail && <div className="font-mono text-slate-500">{detail}</div>}
+                            </div>
+                            <button type="button" disabled={busyKey === `delReq_${r.id}`} onClick={() => deleteReqRecord(r)} className={`px-2 py-0.5 border border-rose-200 text-rose-600 rounded shrink-0 ${btnPress}`}>
+                              {t.deleteBtn}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {(isKioskLockedMode || (portal === "kiosk" && isAdmin)) && (
+          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+            <div className="md:col-span-7 bg-white p-5 rounded-xl border space-y-4">
+              <div className="font-bold text-center text-base">{t.kiosk}</div>
+
+              <div className="flex flex-wrap gap-1.5 justify-center">
+                {[...STORES, "all"].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setKioskStore(st);
+                      const list = activeEmps.filter((e) => st === "all" || (e.store || "nishikawaguchi") === st);
+                      setKNo(list[0]?.no || "");
+                      setKPin("");
+                      setKMsg("");
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${btnPress} ${
+                      kioskStore === st ? "bg-slate-900 text-white border-slate-900" : "bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    {st === "all" ? t.allStores : t.stores[st]}
+                  </button>
+                ))}
+              </div>
+
+              {!bound ? (
+                <div className="space-y-2 max-w-sm mx-auto">
+                  <input placeholder="输入6位授权码 (默认888666)" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} className="w-full border rounded px-3 py-2 font-mono" />
+                  <button onClick={() => { const ok = codeIn.trim() === devCode; setBound(ok); if (ok) { try { window.localStorage.setItem(KIOSK_STORAGE_KEY, devCode); } catch {} } notify(ok ? "✓ 已绑定此设备" : "授权码错误", ok ? "ok" : "err"); }} className={`w-full py-2 bg-blue-600 text-white rounded-lg ${btnPress}`}>绑定此设备</button>
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-600">{t.selectEmpHint}</div>
+                    {kioskEmps.length === 0 ? (
+                      <div className="p-3 rounded-lg bg-slate-50 border text-xs text-slate-400">当前店铺暂无在职员工</div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-52 overflow-y-auto p-1">
+                        {kioskEmps.map((emp) => {
+                          const selected = kNo === emp.no;
+                          const rec = todayAtts.find((a) => a.no === emp.no);
+                          const isWorking = Boolean(rec?.inTime && !rec?.outTime);
+                          const stKey = emp.store || "nishikawaguchi";
+                          return (
+                            <button
+                              key={emp.no}
+                              type="button"
+                              onClick={() => { setKNo(emp.no); setKPin(""); setKMsg(""); }}
+                              className={`p-2.5 rounded-xl border text-left transition ${btnPress} ${
+                                selected
+                                  ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                                  : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-xs font-bold">{emp.no}</span>
+                                {isWorking ? (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
+                                    selected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-700"
+                                  }`}>
+                                    {t.workingBadge}
+                                  </span>
+                                ) : kioskStore === "all" ? (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                    selected ? "bg-white/20 text-white" : "bg-slate-200/70 text-slate-600"
+                                  }`}>
+                                    {t.stores[stKey]}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="font-semibold text-sm truncate mt-0.5">{emp.name}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                      <span>{t.pinLabel}{kNo ? `（${kNo} ${activeEmps.find((x) => x.no === kNo)?.name || ""}）` : ""}</span>
+                      {doneToday && <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t.doneTodayBadge}</span>}
+                    </div>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      placeholder="输入 PIN 码 (如 1234)"
+                      value={kPin}
+                      onChange={(e) => setKPin(e.target.value)}
+                      className="w-full border rounded-xl px-3 py-2.5 font-mono text-base tracking-widest"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button disabled={Boolean(busyKey) || !canClockIn} onClick={() => doClock("inTime", t.clockIn)} className={`py-2.5 bg-emerald-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_inTime" ? t.submitting : t.clockIn}</button>
+                    <button disabled={Boolean(busyKey) || !canBreakStart} onClick={() => doClock("bStart", t.breakStart)} className={`py-2.5 bg-amber-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_bStart" ? t.submitting : t.breakStart}</button>
+                    <button disabled={Boolean(busyKey) || !canBreakEnd} onClick={() => doClock("bEnd", t.breakEnd)} className={`py-2.5 bg-sky-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_bEnd" ? t.submitting : t.breakEnd}</button>
+                    <button disabled={Boolean(busyKey) || !canClockOut} onClick={() => doClock("outTime", t.clockOut)} className={`py-2.5 bg-blue-600 text-white rounded-xl font-semibold ${btnPress}`}>{busyKey === "clock_outTime" ? t.submitting : t.clockOut}</button>
+                  </div>
+                  {kMsg && <div className="p-2.5 bg-blue-50 text-blue-900 rounded-xl text-xs font-medium">{kMsg}</div>}
+                </div>
+              )}
+            </div>
+
+            <aside className="md:col-span-5 bg-white p-4 rounded-xl border space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                  <span>{t.onDutyTitle}{kioskStore !== "all" ? `（${t.stores[kioskStore]}）` : ""}</span>
+                </div>
+                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                  {kioskWorkingList.length} 人
+                </span>
+              </div>
+
+              {kioskWorkingList.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed">
+                  {t.onDutyEmpty}
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {kioskWorkingList.map((item) => (
+                    <div
+                      key={item.no}
+                      onClick={() => { if (bound) { setKNo(item.no); setKPin(""); setKMsg(""); } }}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        bound ? "cursor-pointer hover:border-blue-300" : ""
+                      } ${kNo === item.no ? "bg-blue-50/50 border-blue-200" : "bg-slate-50 border-slate-200"}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 truncate">
+                          <span className="font-mono text-xs text-slate-500 mr-1.5">{item.no}</span>
+                          {item.name}
+                          {kioskStore === "all" && (
+                            <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">
+                              {t.stores[item.store] || item.store}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-mono text-slate-500 mt-0.5">
+                          {t.workShort}: {item.inTime}
+                          {item.onBreak && item.bStart ? ` · ${t.breakStartLabel} ${item.bStart}` : ""}
+                        </div>
+                      </div>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${
+                        item.onBreak
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}>
+                        {item.onBreak ? t.onBreakBadge : t.workingBadge}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
