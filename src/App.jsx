@@ -177,6 +177,16 @@ const T = {
     summaryHours: "本月工时",
     summaryPay: "本月预计/实算收入",
     manualAttBtn: "手动补录/修改考勤",
+    attGroupView: "按员工折叠汇总",
+    attFlatView: "逐条明细",
+    expandAllBtn: "全部展开",
+    collapseAllBtn: "全部收起",
+    allEmpsOption: "全部员工",
+    allStatusOption: "全部状态",
+    specialStatusOption: "仅看特殊/异常状态",
+    missingOutOption: "仅看未退勤",
+    missingOutBadge: "未退勤",
+    searchEmpPlaceholder: "搜索工号 / 姓名 / 日期",
     monthFilterLabel: "筛选月份",
     allMonths: "全部月份",
     cats: { fix: "补卡修改", comp: "调休（休息+补班）", paid: "有薪休假", rate: "时薪变更申请" },
@@ -314,6 +324,16 @@ const T = {
     summaryHours: "今月工時",
     summaryPay: "今月収入目安",
     manualAttBtn: "勤怠手入力・修正",
+    attGroupView: "社員別折りたたみ",
+    attFlatView: "明細一覧",
+    expandAllBtn: "すべて展開",
+    collapseAllBtn: "すべて折りたたむ",
+    allEmpsOption: "全社員",
+    allStatusOption: "全ステータス",
+    specialStatusOption: "特殊・要確認のみ",
+    missingOutOption: "未退勤のみ",
+    missingOutBadge: "未退勤",
+    searchEmpPlaceholder: "社員番号・氏名・日付で検索",
     monthFilterLabel: "対象月",
     allMonths: "全期間",
     cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", paid: "有給休暇", rate: "時給変更申請" },
@@ -565,6 +585,11 @@ function writeLocalJson(key, value) {
   const [tab, setTab] = useState("empTab");
   const [empSubTab, setEmpSubTab] = useState("att");
   const [empAttView, setEmpAttView] = useState("list");
+  const [attViewMode, setAttViewMode] = useState("grouped");
+  const [attEmpFilter, setAttEmpFilter] = useState("");
+  const [attStatusFilter, setAttStatusFilter] = useState("");
+  const [attSearch, setAttSearch] = useState("");
+  const [expandedAttNos, setExpandedAttNos] = useState({});
   const [filterMonth, setFilterMonth] = useState(jstNow().month);
   const [filterStore, setFilterStore] = useState("");
   const [kioskStore, setKioskStore] = useState("nishikawaguchi");
@@ -1507,9 +1532,7 @@ function writeLocalJson(key, value) {
     notify("✓ 工资 CSV 已开始下载");
   };
 
-  const btnPress = "active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed";
-
-  if (!user) {
+  const btnPress = "active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed";  if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-sm text-slate-800">
         <div className="w-full max-w-sm bg-white p-6 rounded-2xl border shadow-sm space-y-4">
@@ -1583,7 +1606,9 @@ function writeLocalJson(key, value) {
         </div>
       </div>
     );
-  }const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
+  }
+
+  const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
   const myMonthAtts = myAtts.filter((a) => a.month === now.month);
   const myMonthHours = +(
     myMonthAtts.reduce((sum, a) => sum + calcHours(a, myEmp?.type).payWorkMins, 0) / 60
@@ -1614,7 +1639,55 @@ function writeLocalJson(key, value) {
   };
 
   const filteredEmps = filterStore ? emps.filter((e) => (e.store || "nishikawaguchi") === filterStore) : emps;
-  const filteredAtts = atts.filter((a) => (!filterMonth || a.month === filterMonth) && matchStore(a.no));
+  const kw = attSearch.trim().toLowerCase();
+  const filteredAtts = atts.filter((a) => {
+    if (filterMonth && a.month !== filterMonth) return false;
+    if (!matchStore(a.no)) return false;
+    if (attEmpFilter && a.no !== attEmpFilter) return false;
+    if (attStatusFilter === "__special__") {
+      const isSpecial = (a.status && a.status !== "正常") || (a.inTime && !a.outTime);
+      if (!isSpecial) return false;
+    } else if (attStatusFilter === "__missing_out__") {
+      if (!(a.inTime && !a.outTime)) return false;
+    } else if (attStatusFilter && a.status !== attStatusFilter) {
+      return false;
+    }
+    if (kw) {
+      const hay = `${a.no || ""} ${a.name || ""} ${a.date || ""}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  const groupedAttList = Object.values(
+    filteredAtts.reduce((acc, a) => {
+      const emp = emps.find((x) => x.no === a.no);
+      const key = a.no || "UNKNOWN";
+      if (!acc[key]) {
+        acc[key] = {
+          no: key,
+          name: emp?.name || a.name || key,
+          store: emp?.store || a.store || "nishikawaguchi",
+          type: emp?.type || "part",
+          records: [],
+          totalWork: 0,
+          totalOt: 0,
+          totalNight: 0,
+          specialCount: 0,
+        };
+      }
+      const c = calcHours(a, emp?.type);
+      acc[key].records.push(a);
+      acc[key].totalWork = +(acc[key].totalWork + c.work).toFixed(2);
+      acc[key].totalOt = +(acc[key].totalOt + c.ot).toFixed(2);
+      acc[key].totalNight = +(acc[key].totalNight + c.night).toFixed(2);
+      if ((a.status && a.status !== "正常") || (a.inTime && !a.outTime)) {
+        acc[key].specialCount += 1;
+      }
+      return acc;
+    }, {})
+  ).sort((a, b) => a.no.localeCompare(b.no));
+
   const filteredReqs = reqs.filter((r) => (!filterMonth || (r.date || r.offDate || "").startsWith(filterMonth)) && matchStore(r.no));
   const filteredSlips = slips.filter((s) => (!filterMonth || s.month === filterMonth) && matchStore(s.no));
   const monthGrid = buildMonthGrid(shiftMonth);
@@ -1972,67 +2045,299 @@ function writeLocalJson(key, value) {
             )}
 
             {tab === "attTab" && (
-              <div className="space-y-2">
-                <button type="button" onClick={() => setManualAttForm((prev) => ({ ...prev, open: true, date: filterMonth ? `${filterMonth}-01` : now.date }))} className={`px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-medium ${btnPress}`}>
-                  {t.manualAttBtn}
-                </button>
-                <div className="bg-white rounded-xl border divide-y">
-                  {filteredAtts.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无考勤记录</div> : filteredAtts.map((a) => {
-                    const emp = emps.find((x) => x.no === a.no);
-                    const homeStore = emp?.store || "nishikawaguchi";
-                    const clockStore = a.store || homeStore;
-                    const c = calcHours(a, emp?.type);
-                    return (
-                      <div key={a.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
-                        <span>
-                          {a.date} · <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 mr-1">{t.stores[homeStore] || homeStore}</span>
-                          {clockStore !== homeStore && (
-                            <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 mr-1">{t.kioskStoreShort}:{t.stores[clockStore] || clockStore}</span>
-                          )}
-                          <strong>{a.no} {a.name}</strong> ({t.attStatus[a.status] || a.status})
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs">
-                            {t.workShort}:{a.inTime || "-"} {t.offShort}:{a.outTime || "-"}
-                            {a.bStart && a.bEnd ? ` 休:${a.bStart}~${a.bEnd}` : ""}
-                            {" | "}
-                            {t.actualWork}:{c.work}h {t.overtime}:{c.ot}h {t.nightWork}:{c.night}h
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setManualAttForm({
-                                open: true,
-                                no: a.no,
-                                date: a.date,
-                                inTime: a.inTime || "09:00",
-                                bStart: a.bStart || "",
-                                bEnd: a.bEnd || "",
-                                outTime: a.outTime || "18:00",
-                                status: a.status || "正常",
-                              })
-                            }
-                            className="text-xs px-2 py-0.5 border rounded"
-                          >
-                            修改
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyKey === `delAtt_${a.id}`}
-                            onClick={() => deleteAttRecord(a)}
-                            className={`text-xs px-2 py-0.5 border border-rose-200 text-rose-600 rounded ${btnPress}`}
-                          >
-                            {t.deleteBtn}
-                          </button>
-                        </div>
+              <div className="space-y-3">
+                <div className="bg-white p-3 rounded-xl border space-y-2.5">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setManualAttForm((prev) => ({ ...prev, open: true, date: filterMonth ? `${filterMonth}-01` : now.date }))}
+                        className={`px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-medium ${btnPress}`}
+                      >
+                        {t.manualAttBtn}
+                      </button>
+                      <div className="inline-flex rounded-lg border bg-slate-50 p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setAttViewMode("grouped")}
+                          className={`px-2.5 py-1 rounded-md font-medium ${attViewMode === "grouped" ? "bg-slate-900 text-white" : "text-slate-600"}`}
+                        >
+                          {t.attGroupView}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAttViewMode("flat")}
+                          className={`px-2.5 py-1 rounded-md font-medium ${attViewMode === "flat" ? "bg-slate-900 text-white" : "text-slate-600"}`}
+                        >
+                          {t.attFlatView}
+                        </button>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                      {attViewMode === "grouped" && groupedAttList.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedAttNos(Object.fromEntries(groupedAttList.map((g) => [g.no, true])))}
+                            className="px-2 py-1 border rounded text-xs text-slate-600 hover:bg-slate-50"
+                          >
+                            {t.expandAllBtn}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedAttNos({})}
+                            className="px-2 py-1 border rounded text-xs text-slate-600 hover:bg-slate-50"
+                          >
+                            {t.collapseAllBtn}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500 font-mono">
+                      共 {groupedAttList.length} 人 / {filteredAtts.length} 条
+                    </div>
+                  </div>
 
-            {tab === "reqTab" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={attEmpFilter}
+                      onChange={(e) => setAttEmpFilter(e.target.value)}
+                      className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                    >
+                      <option value="">{t.allEmpsOption}</option>
+                      {filteredEmps.map((e) => (
+                        <option key={e.no} value={e.no}>
+                          {e.no} {e.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={attStatusFilter}
+                      onChange={(e) => setAttStatusFilter(e.target.value)}
+                      className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                    >
+                      <option value="">{t.allStatusOption}</option>
+                      <option value="__special__">{t.specialStatusOption}</option>
+                      <option value="__missing_out__">{t.missingOutOption}</option>
+                      {Object.keys(t.attStatus).map((k) => (
+                        <option key={k} value={k}>
+                          {t.attStatus[k]}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder={t.searchEmpPlaceholder}
+                        value={attSearch}
+                        onChange={(e) => setAttSearch(e.target.value)}
+                        className="flex-1 border rounded-lg px-2.5 py-1.5 text-xs"
+                      />
+                      {(attEmpFilter || attStatusFilter || attSearch) && (
+                        <button
+                          type="button"
+                          onClick={() => { setAttEmpFilter(""); setAttStatusFilter(""); setAttSearch(""); }}
+                          className="px-2.5 py-1.5 border rounded-lg text-xs text-slate-600 bg-slate-50 shrink-0"
+                        >
+                          重置
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {filteredAtts.length === 0 ? (
+                  <div className="bg-white rounded-xl border p-6 text-center text-xs text-slate-400">
+                    当前筛选条件下暂无考勤记录
+                  </div>
+                ) : attViewMode === "grouped" ? (
+                  <div className="space-y-2.5">
+                    {groupedAttList.map((grp) => {
+                      const isOpen = Boolean(expandedAttNos[grp.no] || attEmpFilter === grp.no || groupedAttList.length === 1);
+                      return (
+                        <div key={grp.no} className="bg-white rounded-xl border overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedAttNos((prev) => ({ ...prev, [grp.no]: !isOpen }))}
+                            className="w-full p-3 flex flex-wrap justify-between items-center gap-2 text-left hover:bg-slate-50/80 transition"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-mono text-slate-400">{isOpen ? "▼" : "▶"}</span>
+                              <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                                {t.stores[grp.store] || grp.store}
+                              </span>
+                              <strong className="text-sm text-slate-900">{grp.no} {grp.name}</strong>
+                              <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">
+                                出勤 {grp.records.length}{t.daysUnit}
+                              </span>
+                              {grp.specialCount > 0 && (
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                                  特殊/待核 {grp.specialCount}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 text-xs font-mono">
+                              <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-semibold">
+                                {t.actualWork}:{grp.totalWork}h
+                              </span>
+                              {grp.totalOt > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  {t.overtime}:{grp.totalOt}h
+                                </span>
+                              )}
+                              {grp.totalNight > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                  {t.nightWork}:{grp.totalNight}h
+                                </span>
+                              )}
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="border-t divide-y bg-slate-50/40">
+                              {grp.records.map((a) => {
+                                const emp = emps.find((x) => x.no === a.no);
+                                const homeStore = emp?.store || "nishikawaguchi";
+                                const clockStore = a.store || homeStore;
+                                const c = calcHours(a, emp?.type);
+                                const isMissingOut = Boolean(a.inTime && !a.outTime);
+                                const isSpecialStatus = a.status && a.status !== "正常";
+                                return (
+                                  <div key={a.id} className="px-3 py-2.5 flex flex-wrap justify-between items-center gap-2 text-xs">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-mono font-bold text-slate-800">{a.date}</span>
+                                      <span className={`px-1.5 py-0.5 rounded font-medium ${
+                                        isSpecialStatus ? "bg-amber-100 text-amber-800" : "bg-slate-200/70 text-slate-700"
+                                      }`}>
+                                        {t.attStatus[a.status] || a.status}
+                                      </span>
+                                      {isMissingOut && (
+                                        <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">
+                                          {t.missingOutBadge}
+                                        </span>
+                                      )}
+                                      {clockStore !== homeStore && (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                          {t.kioskStoreShort}:{t.stores[clockStore] || clockStore}
+                                        </span>
+                                      )}
+                                      <span className="font-mono text-slate-600">
+                                        {t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}
+                                        {a.bStart && a.bEnd ? ` (休 ${a.bStart}~${a.bEnd})` : ""}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono font-semibold text-slate-800">
+                                        {t.actualWork}:{c.work}h
+                                        {c.ot > 0 ? ` · ${t.overtime}:${c.ot}h` : ""}
+                                        {c.night > 0 ? ` · ${t.nightWork}:${c.night}h` : ""}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setManualAttForm({
+                                            open: true,
+                                            no: a.no,
+                                            date: a.date,
+                                            inTime: a.inTime || "09:00",
+                                            bStart: a.bStart || "",
+                                            bEnd: a.bEnd || "",
+                                            outTime: a.outTime || "18:00",
+                                            status: a.status || "正常",
+                                          })
+                                        }
+                                        className="px-2 py-0.5 border bg-white rounded hover:bg-slate-50"
+                                      >
+                                        修改
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyKey === `delAtt_${a.id}`}
+                                        onClick={() => deleteAttRecord(a)}
+                                        className={`px-2 py-0.5 border border-rose-200 bg-white text-rose-600 rounded ${btnPress}`}
+                                      >
+                                        {t.deleteBtn}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-xl border divide-y">
+                    {filteredAtts.map((a) => {
+                      const emp = emps.find((x) => x.no === a.no);
+                      const homeStore = emp?.store || "nishikawaguchi";
+                      const clockStore = a.store || homeStore;
+                      const c = calcHours(a, emp?.type);
+                      const isMissingOut = Boolean(a.inTime && !a.outTime);
+                      const isSpecialStatus = a.status && a.status !== "正常";
+                      return (
+                        <div key={a.id} className="p-3 flex flex-wrap justify-between items-center gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-slate-800">{a.date}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{t.stores[homeStore] || homeStore}</span>
+                            {clockStore !== homeStore && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">{t.kioskStoreShort}:{t.stores[clockStore] || clockStore}</span>
+                            )}
+                            <strong className="text-sm text-slate-900">{a.no} {a.name}</strong>
+                            <span className={`px-1.5 py-0.5 rounded ${isSpecialStatus ? "bg-amber-100 text-amber-800 font-medium" : "bg-slate-100 text-slate-600"}`}>
+                              {t.attStatus[a.status] || a.status}
+                            </span>
+                            {isMissingOut && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">{t.missingOutBadge}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-slate-600">
+                              {t.workShort}:{a.inTime || "-"} ~ {t.offShort}:{a.outTime || "-"}
+                              {a.bStart && a.bEnd ? ` 休:${a.bStart}~${a.bEnd}` : ""}
+                              {" | "}
+                              <strong className="text-slate-900">{t.actualWork}:{c.work}h</strong>
+                              {c.ot > 0 ? ` ${t.overtime}:${c.ot}h` : ""}
+                              {c.night > 0 ? ` ${t.nightWork}:${c.night}h` : ""}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualAttForm({
+                                  open: true,
+                                  no: a.no,
+                                  date: a.date,
+                                  inTime: a.inTime || "09:00",
+                                  bStart: a.bStart || "",
+                                  bEnd: a.bEnd || "",
+                                  outTime: a.outTime || "18:00",
+                                  status: a.status || "正常",
+                                })
+                              }
+                              className="px-2 py-0.5 border rounded"
+                            >
+                              修改
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === `delAtt_${a.id}`}
+                              onClick={() => deleteAttRecord(a)}
+                              className={`px-2 py-0.5 border border-rose-200 text-rose-600 rounded ${btnPress}`}
+                            >
+                              {t.deleteBtn}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}{tab === "reqTab" && (
               <div className="bg-white rounded-xl border divide-y">
                 {filteredReqs.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无申请记录</div> : filteredReqs.map((r) => {
                   const detail = formatReqDetail(r, t);
