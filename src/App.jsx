@@ -574,7 +574,7 @@ function writeLocalJson(key, value) {
     if (typeof window !== "undefined") window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // ignore storage quota errors
-  }const DEC_2026_SHIFTS = [
+  const DEC_2026_SHIFTS = [
   {
     no: "P-002", name: "周阳",
     days: {
@@ -757,7 +757,7 @@ function writeLocalJson(key, value) {
     },
   },
 ];
-}export default function App() {
+export default function App() {
   const isKioskLockedMode =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("mode") === "kiosk";
@@ -791,7 +791,8 @@ function writeLocalJson(key, value) {
     setBanner({ text, type });
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     bannerTimerRef.current = setTimeout(() => setBanner(null), 4500);
-  };const importDec2026Shifts = async () => {
+  };
+  const importDec2026Shifts = async () => {
     if (!isAdmin) return;
     await runAction("importDec2026Shifts", async () => {
       for (const person of DEC_2026_SHIFTS) {
