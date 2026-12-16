@@ -392,8 +392,28 @@ function buildMonthGrid(ym) {
   return cells;
 }
 
+function floorToHalfHourMins(mins) {
+  const clean = Math.max(0, Math.floor(Number(mins) || 0));
+  const hoursPart = Math.floor(clean / 60);
+  const remMins = clean % 60;
+  const halfHourMins = remMins >= 30 ? 30 : 0;
+  return hoursPart * 60 + halfHourMins;
+}
+
 function calcHours(r, empType = "part") {
-  if (!r.inTime || !r.outTime) return { work: 0, ot: 0, night: 0 };
+  if (!r.inTime || !r.outTime) {
+    return {
+      work: 0,
+      ot: 0,
+      night: 0,
+      workMins: 0,
+      otMins: 0,
+      nightMins: 0,
+      payWorkMins: 0,
+      payOtMins: 0,
+      payNightMins: 0,
+    };
+  }
   const toMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
   const s = toMin(r.inTime);
   let e = toMin(r.outTime);
@@ -404,10 +424,26 @@ function calcHours(r, empType = "part") {
   } else if (empType === "full" && (e - s) >= 360) {
     brk = 60;
   }
-  let night = 0;
-  for (let i = s; i < e; i++) { const mod = i % 1440; if (mod >= 1320 || mod < 300) night++; }
-  const work = Math.max(0, (e - s - brk) / 60);
-  return { work: +work.toFixed(2), ot: +Math.max(0, work - 8).toFixed(2), night: +(night / 60).toFixed(2) };
+  let nightMins = 0;
+  for (let i = s; i < e; i++) { const mod = i % 1440; if (mod >= 1320 || mod < 300) nightMins++; }
+  const workMins = Math.max(0, e - s - brk);
+  const otMins = Math.max(0, workMins - 480);
+
+  const payWorkMins = floorToHalfHourMins(workMins);
+  const payOtMins = floorToHalfHourMins(otMins);
+  const payNightMins = floorToHalfHourMins(nightMins);
+
+  return {
+    work: +(payWorkMins / 60).toFixed(2),
+    ot: +(payOtMins / 60).toFixed(2),
+    night: +(payNightMins / 60).toFixed(2),
+    workMins,
+    otMins,
+    nightMins,
+    payWorkMins,
+    payOtMins,
+    payNightMins,
+  };
 }
 
 function calcDayPay(att, emp) {
@@ -415,9 +451,10 @@ function calcDayPay(att, emp) {
   const c = calcHours(att, emp.type);
   if (emp.type === "full") return 0;
   const rate = Number(emp.rate || 0);
-  const unitPay = Math.round(c.work * rate + c.ot * rate * 0.25 + c.night * rate * 0.25);
-  const commPay = emp.commType === "daily" && c.work > 0 ? Number(emp.commRate || 0) : 0;
-  return unitPay + commPay;
+  const basePay = (c.payWorkMins / 60) * rate;
+  const otPay = (c.payOtMins / 60) * rate * 0.25;
+  const nightPay = (c.payNightMins / 60) * rate * 0.25;
+  return Math.round(basePay + otPay + nightPay);
 }
 
 function suggestNextNo(type, existingEmps) {
@@ -1379,12 +1416,20 @@ function writeLocalJson(key, value) {
       const activeEmps = emps.filter((e) => e.active !== false && matchStore(e.no));
       for (const e of activeEmps) {
         const myAtt = atts.filter((a) => a.no === e.no && a.month === m);
-        let wh = 0, oth = 0, nh = 0;
-        myAtt.forEach((a) => { const c = calcHours(a, e.type); wh += c.work; oth += c.ot; nh += c.night; });
+        let pWorkMins = 0, pOtMins = 0, pNightMins = 0;
+        myAtt.forEach((a) => {
+          const c = calcHours(a, e.type);
+          pWorkMins += c.payWorkMins;
+          pOtMins += c.payOtMins;
+          pNightMins += c.payNightMins;
+        });
+        const wh = +(pWorkMins / 60).toFixed(2);
+        const oth = pOtMins / 60;
+        const nh = pNightMins / 60;
         const approvedComm = commClaims
           .filter((c) => c.no === e.no && c.month === m && c.status === "approved")
           .reduce((sum, c) => sum + Number(c.amount || 0), 0);
-        const base = e.type === "full" ? Number(e.rate || 0) : Math.round(wh * Number(e.rate || 0));
+        const base = e.type === "full" ? Number(e.rate || 0) : Math.round((pWorkMins / 60) * Number(e.rate || 0));
         const unit = e.type === "full" ? Number(e.rate || 0) / 160 : Number(e.rate || 0);
         const extra = Math.round(oth * unit * 1.25 + nh * unit * 0.25);
         const fixedComm = e.commType === "monthly" ? Number(e.commRate || 0) : myAtt.length * Number(e.commRate || 0);
@@ -1398,7 +1443,7 @@ function writeLocalJson(key, value) {
           month: m,
           no: e.no,
           name: e.name,
-          wh: +wh.toFixed(2),
+          wh,
           base,
           extra,
           comm,
@@ -1416,7 +1461,7 @@ function writeLocalJson(key, value) {
   const exportAttendanceCsv = () => {
     const targetAtts = atts.filter((a) => (!filterMonth || a.month === filterMonth) && matchStore(a.no));
     const rows = [
-      ["日期", "月份", "归属店铺", "打卡店铺", "工号", "姓名", "雇佣类型", "出勤状态", "上班打卡", "休息开始", "休息结束", "下班打卡", "实工(h)", "加班(h)", "深夜(h)"],
+      ["日期", "月份", "归属店铺", "打卡店铺", "工号", "姓名", "雇佣类型", "出勤状态", "上班打卡", "休息开始", "休息结束", "下班打卡", "计薪工时(h)", "计薪加班(h)", "计薪深夜(h)"],
       ...targetAtts.map((a) => {
         const emp = emps.find((x) => x.no === a.no);
         const homeStore = emp?.store || "nishikawaguchi";
@@ -1540,9 +1585,9 @@ function writeLocalJson(key, value) {
     );
   }const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
   const myMonthAtts = myAtts.filter((a) => a.month === now.month);
-  const myMonthHours = +myMonthAtts
-    .reduce((sum, a) => sum + calcHours(a, myEmp?.type).work, 0)
-    .toFixed(2);
+  const myMonthHours = +(
+    myMonthAtts.reduce((sum, a) => sum + calcHours(a, myEmp?.type).payWorkMins, 0) / 60
+  ).toFixed(2);
   const myMonthPay = myEmp
     ? myEmp.type === "full"
       ? Number(myEmp.rate || 0)
