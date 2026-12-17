@@ -149,11 +149,11 @@ const T = {
     myShiftsTitle: "我的已提交排班日程",
     daysUnit: "天",
     weekdays: ["日", "一", "二", "三", "四", "五", "六"],
-    commFormTitle: "提交交通费凭证（最多上传 3 张截图 / PDF）",
+    commFormTitle: "提交交通费凭证（最多上传 6 张截图 / PDF）",
     commMonthLabel: "报销月份",
     commAmountLabel: "金额 (円)",
     commRoutePlaceholder: "乘车区间/说明（如：川口〜新宿 定期券）",
-    commFileLabel: "上传截图或 PDF 文件（最多 3 个）",
+    commFileLabel: "上传截图或 PDF 文件（最多 6 个）",
     submitComm: "提交交通费凭证",
     commSubmitted: "✓ 交通费凭证已上传",
     viewReceipt: "凭证",
@@ -189,10 +189,10 @@ const T = {
     missingOutBadge: "未退勤",
     monthFilterLabel: "筛选月份",
     allMonths: "全部月份",
-    cats: { fix: "补卡修改", comp: "调休（休息+补班）", paid: "有薪休假", rate: "时薪变更申请" },
+    cats: { fix: "补卡修改", comp: "调休（休息+补班）", leave: "临时请假 / 缺勤", paid: "有薪休假", rate: "时薪变更申请" },
     statuses: { pending: "待审批", approved: "已批准", rejected: "已驳回" },
     shiftStatuses: { pending: "待确认", confirmed: "日程已确认", returned: "已退回" },
-    attStatus: { 正常: "正常", 补卡已批: "补卡已批", 调休: "调休", 调休补班: "调休补班", 有薪休假: "有薪休假" },
+    attStatus: { 正常: "正常", 补卡已批: "补卡已批", 调休: "调休", 调休补班: "调休补班", 请假: "请假", 有薪休假: "有薪休假" },
   },
   ja: {
     title: "勤怠・給与管理システム",
@@ -296,11 +296,11 @@ const T = {
     myShiftsTitle: "提出済みのシフト日程",
     daysUnit: "日",
     weekdays: ["日", "月", "火", "水", "木", "金", "土"],
-    commFormTitle: "交通費証憑の提出（最大3枚・画像/PDF対応）",
+    commFormTitle: "交通費証憑の提出（最大6枚・画像/PDF対応）",
     commMonthLabel: "対象月",
     commAmountLabel: "金額 (円)",
     commRoutePlaceholder: "区間・備考（例：川口〜新宿 定期代）",
-    commFileLabel: "スクリーンショットまたはPDFを選択（最大3件）",
+    commFileLabel: "スクリーンショットまたはPDFを選択（最大6件）",
     submitComm: "交通費証憑を送信",
     commSubmitted: "✓ 交通費証憑を送信しました",
     viewReceipt: "証憑",
@@ -336,10 +336,10 @@ const T = {
     missingOutBadge: "未退勤",
     monthFilterLabel: "対象月",
     allMonths: "全期間",
-    cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", paid: "有給休暇", rate: "時給変更申請" },
+    cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", leave: "当日・急な欠勤 / 休み", paid: "有給休暇", rate: "時給変更申請" },
     statuses: { pending: "承認待ち", approved: "承認済", rejected: "却下" },
     shiftStatuses: { pending: "確認待ち", confirmed: "日程確定", returned: "差戻し" },
-    attStatus: { 正常: "通常", 补卡已批: "打刻修正済", 调休: "振替休日", 调休补班: "振替出勤", 有薪休假: "有給休暇" },
+    attStatus: { 正常: "通常", 补卡已批: "打刻修正済", 调休: "振替休日", 调休补班: "振替出勤", 请假: "休み（欠勤）", 有薪休假: "有給休暇" },
   },
 };
 
@@ -650,6 +650,7 @@ function writeLocalJson(key, value) {
   const [noticeText, setNoticeText] = useState("");
   const [formEmp, setFormEmp] = useState({ no: "P001", name: "", email: "", store: "nishikawaguchi", type: "part", rate: 1300, commType: "daily", commRate: 600, pin: "1234" });
   const [editEmpForm, setEditEmpForm] = useState(null);
+  const [editSlipForm, setEditSlipForm] = useState(null);
   const [noTouched, setNoTouched] = useState(false);
   const [bindNo, setBindNo] = useState("");
   const [bindPin, setBindPin] = useState("");
@@ -982,6 +983,33 @@ function writeLocalJson(key, value) {
     });
   };
 
+  const saveEditSlip = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !editSlipForm) return;
+    await runAction("saveEditSlip", async () => {
+      const nextBase = Number(editSlipForm.base || 0);
+      const nextExtra = Number(editSlipForm.extra || 0);
+      const nextComm = Number(editSlipForm.comm || 0);
+      const nextTotal =
+        editSlipForm.total === "" || editSlipForm.total === undefined
+          ? nextBase + nextExtra + nextComm
+          : Number(editSlipForm.total);
+      const amountChanged = Number(editSlipForm.origTotal ?? nextTotal) !== nextTotal;
+
+      await saveDoc("payslips", editSlipForm.id, {
+        wh: Number(editSlipForm.wh || 0),
+        base: nextBase,
+        extra: nextExtra,
+        comm: nextComm,
+        total: nextTotal,
+        conf: amountChanged ? false : Boolean(editSlipForm.conf),
+        confAt: amountChanged ? "" : (editSlipForm.confAt || ""),
+      });
+      notify(`✓ 已更新 ${editSlipForm.no} ${editSlipForm.name}（${editSlipForm.month}）工资单`);
+      setEditSlipForm(null);
+    });
+  };
+
   const deleteEmp = async (emp) => {
     if (!isAdmin) return;
     if (!confirmDelete(`员工 ${emp.no} ${emp.name}`)) return;
@@ -1290,8 +1318,8 @@ function writeLocalJson(key, value) {
     if (!picked.length) return;
     setCommFiles((prev) => {
       const merged = [...prev, ...picked];
-      if (merged.length > 3) notify("最多只能上传 3 张凭证，已自动截取前 3 张", "err");
-      return merged.slice(0, 3);
+      if (merged.length > 6) notify("最多只能上传 6 张凭证，已自动截取前 6 张", "err");
+      return merged.slice(0, 6);
     });
     e.target.value = "";
   };
@@ -1335,8 +1363,8 @@ function writeLocalJson(key, value) {
         });
       }
 
-      if (totalSize > 900000) {
-        throw new Error("3张文件总大小超过限制，请压缩后再试或在 Firebase Storage 开启权限");
+      if (totalSize > 1800000) {
+        throw new Error("6张文件总大小超过限制，请压缩后再试或在 Firebase Storage 开启权限");
       }
 
       await saveDoc("commute_claims", id, {
@@ -1444,6 +1472,28 @@ function writeLocalJson(key, value) {
             status: "调休补班",
           });
         }
+      } else if (r.cat === "leave") {
+        await saveDoc("attendance", `${r.date}-${r.no}`, {
+          id: `${r.date}-${r.no}`,
+          date: r.date,
+          month: r.date.slice(0, 7),
+          no: r.no,
+          name: r.name,
+          store: empStore,
+          inTime: "",
+          bStart: "",
+          bEnd: "",
+          outTime: "",
+          status: "请假",
+        });
+        const ym = r.date.slice(0, 7);
+        const targetShifts = shifts.filter((s) => s.no === r.no && s.month === ym);
+        for (const sh of targetShifts) {
+          const nextItems = (sh.items || []).filter((it) => it.date !== r.date);
+          if (nextItems.length !== (sh.items || []).length) {
+            await saveDoc("shifts", sh.id, { items: nextItems });
+          }
+        }
       } else if (r.cat === "paid") {
         await saveDoc("attendance", `${r.date}-${r.no}`, {
           id: `${r.date}-${r.no}`,
@@ -1494,7 +1544,8 @@ function writeLocalJson(key, value) {
         const base = e.type === "full" ? Number(e.rate || 0) : Math.round((pWorkMins / 60) * Number(e.rate || 0));
         const unit = e.type === "full" ? Number(e.rate || 0) / 160 : Number(e.rate || 0);
         const extra = Math.round(oth * unit * 1.25 + nh * unit * 0.25);
-        const fixedComm = e.commType === "monthly" ? Number(e.commRate || 0) : myAtt.length * Number(e.commRate || 0);
+        const validWorkAtt = myAtt.filter((a) => a.status !== "请假" && (a.inTime || a.status === "有薪休假"));
+        const fixedComm = e.commType === "monthly" ? Number(e.commRate || 0) : validWorkAtt.length * Number(e.commRate || 0);
         const comm = fixedComm + approvedComm;
         const total = base + extra + comm;
         const old = slips.find((s) => s.no === e.no && s.month === m);
@@ -1955,6 +2006,53 @@ function writeLocalJson(key, value) {
               <button type="button" onClick={() => setEditEmpForm(null)} className="flex-1 py-2 border rounded-lg text-xs">取消</button>
               <button type="submit" disabled={busyKey === "saveEditEmp"} className={`flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold ${btnPress}`}>
                 {busyKey === "saveEditEmp" ? t.submitting : "保存修改"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editSlipForm && isAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setEditSlipForm(null)}>
+          <form onSubmit={saveEditSlip} className="bg-white rounded-2xl max-w-sm w-full p-4 space-y-3 border" onClick={(e) => e.stopPropagation()}>
+            <div className="font-bold text-sm">编辑工资单（{editSlipForm.no} {editSlipForm.name} · {editSlipForm.month}）</div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">计薪工时 (h)</div>
+                <input type="number" step="0.01" value={editSlipForm.wh} onChange={(e) => setEditSlipForm({ ...editSlipForm, wh: e.target.value })} className="w-full border rounded px-2.5 py-1.5 font-mono" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">基本工资 (円)</div>
+                <input type="number" value={editSlipForm.base} onChange={(e) => {
+                  const b = Number(e.target.value || 0);
+                  setEditSlipForm((prev) => ({ ...prev, base: e.target.value, total: b + Number(prev.extra || 0) + Number(prev.comm || 0) }));
+                }} className="w-full border rounded px-2.5 py-1.5 font-mono" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">加班深夜 (円)</div>
+                <input type="number" value={editSlipForm.extra} onChange={(e) => {
+                  const ex = Number(e.target.value || 0);
+                  setEditSlipForm((prev) => ({ ...prev, extra: e.target.value, total: Number(prev.base || 0) + ex + Number(prev.comm || 0) }));
+                }} className="w-full border rounded px-2.5 py-1.5 font-mono" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-slate-500">交通费 (円)</div>
+                <input type="number" value={editSlipForm.comm} onChange={(e) => {
+                  const cm = Number(e.target.value || 0);
+                  setEditSlipForm((prev) => ({ ...prev, comm: e.target.value, total: Number(prev.base || 0) + Number(prev.extra || 0) + cm }));
+                }} className="w-full border rounded px-2.5 py-1.5 font-mono" />
+              </div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-[11px] text-slate-500">应发总额 (円，可手动微调)</div>
+              <input type="number" value={editSlipForm.total} onChange={(e) => setEditSlipForm({ ...editSlipForm, total: e.target.value })} className="w-full border rounded px-2.5 py-1.5 font-mono font-bold" />
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setEditSlipForm(null)} className="flex-1 py-2 border rounded-lg text-xs">取消</button>
+              <button type="submit" disabled={busyKey === "saveEditSlip"} className={`flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold ${btnPress}`}>
+                {busyKey === "saveEditSlip" ? t.submitting : "保存工资单"}
               </button>
             </div>
           </form>
@@ -2448,6 +2546,18 @@ function writeLocalJson(key, value) {
                       <div><strong>{s.no} {s.name}</strong> ({s.month} · v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
                       <div className="flex items-center gap-2 text-xs">
                         <span>{s.conf ? `${t.confirmed}(${s.confAt})` : s.pub ? "已发布/待确认" : "未发布"}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditSlipForm({
+                              ...s,
+                              origTotal: Number(s.total || 0),
+                            })
+                          }
+                          className={`px-2.5 py-1 border border-blue-200 text-blue-600 rounded ${btnPress}`}
+                        >
+                          编辑
+                        </button>
                         <button onClick={() => { saveDoc("payslips", s.id, { pub: true, conf: false }); notify(`✓ 已发布 ${s.no} ${s.name} 工资单`); }} className={`px-2.5 py-1 bg-emerald-600 text-white rounded ${btnPress}`}>发布</button>
                         <button type="button" disabled={busyKey === `delSlip_${s.id}`} onClick={() => deleteSlipRecord(s)} className={`px-2 py-1 border border-rose-200 text-rose-600 rounded ${btnPress}`}>{t.deleteBtn}</button>
                       </div>
@@ -2787,8 +2897,8 @@ function writeLocalJson(key, value) {
                     </div>
                     <input placeholder={t.commRoutePlaceholder} value={commForm.route} onChange={(e) => setCommForm({ ...commForm, route: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
                     <div className="space-y-1">
-                      <div className="text-xs text-slate-500">{t.commFileLabel}（已选 {commFiles.length}/3）</div>
-                      {commFiles.length < 3 && (
+                      <div className="text-xs text-slate-500">{t.commFileLabel}（已选 {commFiles.length}/6）</div>
+                      {commFiles.length < 6 && (
                         <input type="file" accept="image/*,application/pdf" multiple onChange={handleSelectCommFiles} className="w-full border rounded px-2 py-1.5 text-xs bg-slate-50" />
                       )}
                       {commFiles.length > 0 && (
@@ -2803,7 +2913,7 @@ function writeLocalJson(key, value) {
                       )}
                     </div>
                     <button type="submit" disabled={busyKey === "submitComm" || commFiles.length === 0} className={`w-full py-2 bg-blue-600 disabled:bg-slate-300 text-white rounded-lg ${btnPress}`}>
-                      {busyKey === "submitComm" ? t.submitting : `${t.submitComm} (${commFiles.length}/3)`}
+                      {busyKey === "submitComm" ? t.submitting : `${t.submitComm} (${commFiles.length}/6)`}
                     </button>
                     {myCommClaims.length > 0 && (
                       <div className="pt-2 border-t space-y-2">
@@ -2844,6 +2954,7 @@ function writeLocalJson(key, value) {
                         <select value={reqForm.cat} onChange={(e) => setReqForm({ ...reqForm, cat: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white">
                           <option value="fix">{t.cats.fix}</option>
                           <option value="comp">{t.cats.comp}</option>
+                          <option value="leave">{t.cats.leave}</option>
                           <option value="paid">{t.cats.paid}</option>
                           <option value="rate">{t.cats.rate}</option>
                         </select>
@@ -2908,7 +3019,7 @@ function writeLocalJson(key, value) {
                         </div>
                       ) : (
                         <div className="space-y-1">
-                          <div className="text-xs text-slate-500">{reqForm.cat === "fix" ? t.fixDateLabel : t.rateDateLabel}</div>
+                          <div className="text-xs text-slate-500">{reqForm.cat === "fix" ? t.fixDateLabel : reqForm.cat === "rate" ? t.rateDateLabel : "选择日期"}</div>
                           <input type="date" value={reqForm.date} onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
                         </div>
                       )}
