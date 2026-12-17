@@ -92,6 +92,8 @@ const T = {
     makeupDateLabel: "补班日期",
     fixDateLabel: "补卡日期",
     rateDateLabel: "生效日期",
+    leaveDateLabel: "请假日期",
+    leaveTimeHint: "请假时段（全天请假可留空，半天/几小时请填起止时间）",
     startTimeLabel: "上班时间",
     endTimeLabel: "下班时间",
     breakStartLabel: "休息开始",
@@ -109,6 +111,8 @@ const T = {
     noSlips: "暂无已发布的个人工资单",
     confirmSlip: "确认工资单",
     confirmed: "已确认",
+    slipNoteLabel: "工资备注 / 备考",
+    slipNotePlaceholder: "可填写交通费调整、请假说明、补贴备注等",
     myRecords: "我的逐日考勤与工资明细",
     listView: "列表视图",
     calView: "日历视图",
@@ -239,6 +243,8 @@ const T = {
     makeupDateLabel: "振替出勤日（出勤する日）",
     fixDateLabel: "対象日",
     rateDateLabel: "適用日",
+    leaveDateLabel: "休暇・欠勤日",
+    leaveTimeHint: "休暇時間帯（終日の場合は空欄可、半休・時間休は開始〜終了を入力）",
     startTimeLabel: "出勤時刻",
     endTimeLabel: "退勤時刻",
     breakStartLabel: "休憩開始",
@@ -256,6 +262,8 @@ const T = {
     noSlips: "公開済みの給与明細はありません",
     confirmSlip: "明細を確認する",
     confirmed: "確認済",
+    slipNoteLabel: "給与備考 / メモ",
+    slipNotePlaceholder: "交通費修正理由・欠勤調整・手当メモなど",
     myRecords: "日別勤怠・給与明細",
     listView: "リスト表示",
     calView: "カレンダー表示",
@@ -502,6 +510,13 @@ function formatReqDetail(r, t) {
   if (r.cat === "fix" && (r.inTime || r.outTime || r.bStart || r.bEnd)) {
     parts.push(`${t.periodLabel}: ${formatPeriodText(r.inTime, r.outTime, r.bStart, r.bEnd)}`);
   }
+  if (r.cat === "leave") {
+    if (r.leaveStart || r.leaveEnd) {
+      parts.push(`${t.periodLabel}: ${r.leaveStart || "-"}~${r.leaveEnd || "-"}`);
+    } else {
+      parts.push(`${t.periodLabel}: 全天`);
+    }
+  }
   if (r.cat === "comp") {
     const offP = formatPeriodText(r.offInTime, r.offOutTime, r.offBStart, r.offBEnd);
     const mkP = formatPeriodText(r.makeupInTime || r.inTime, r.makeupOutTime || r.outTime, r.makeupBStart || r.bStart, r.makeupBEnd || r.bEnd);
@@ -673,6 +688,8 @@ function writeLocalJson(key, value) {
     date: jstNow().date,
     offDate: jstNow().date,
     makeupDate: jstNow().date,
+    leaveStart: "",
+    leaveEnd: "",
     inTime: "09:00",
     bStart: "12:00",
     bEnd: "13:00",
@@ -994,6 +1011,7 @@ function writeLocalJson(key, value) {
         editSlipForm.total === "" || editSlipForm.total === undefined
           ? nextBase + nextExtra + nextComm
           : Number(editSlipForm.total);
+      const nextNote = String(editSlipForm.note || "").trim();
       const amountChanged = Number(editSlipForm.origTotal ?? nextTotal) !== nextTotal;
 
       await saveDoc("payslips", editSlipForm.id, {
@@ -1002,6 +1020,7 @@ function writeLocalJson(key, value) {
         extra: nextExtra,
         comm: nextComm,
         total: nextTotal,
+        note: nextNote,
         conf: amountChanged ? false : Boolean(editSlipForm.conf),
         confAt: amountChanged ? "" : (editSlipForm.confAt || ""),
       });
@@ -1397,13 +1416,22 @@ function writeLocalJson(key, value) {
     await runAction("submitReq", async () => {
       const targetDate = reqForm.cat === "comp" ? reqForm.offDate : reqForm.date;
       const id = `R${Date.now()}`;
-      const payload = { id, no: myEmp.no, name: myEmp.name, ...reqForm, date: targetDate, status: "pending" };
+      const payload = {
+        id,
+        no: myEmp.no,
+        name: myEmp.name,
+        ...reqForm,
+        leaveStart: reqForm.cat === "leave" ? (reqForm.leaveStart || "") : "",
+        leaveEnd: reqForm.cat === "leave" ? (reqForm.leaveEnd || "") : "",
+        date: targetDate,
+        status: "pending",
+      };
       await saveDoc("requests", id, payload);
       await notifyAdminByEmail(
         `【考勤申请】${myEmp.no} ${myEmp.name} 提交了${t.cats[reqForm.cat] || reqForm.cat}`,
         `员工：${myEmp.no} ${myEmp.name}\n类型：${t.cats[reqForm.cat] || reqForm.cat}\n日期：${formatReqSummaryDate(payload, t)}\n详情：${formatReqDetail(payload, t) || "无"}\n提交时间：${now.full}`
       );
-      setReqForm((prev) => ({ ...prev, reason: "" }));
+      setReqForm((prev) => ({ ...prev, reason: "", leaveStart: "", leaveEnd: "" }));
       notify(t.reqSubmitted);
     });
   };
@@ -1473,6 +1501,8 @@ function writeLocalJson(key, value) {
           });
         }
       } else if (r.cat === "leave") {
+        const hasPartialTime = Boolean(r.leaveStart || r.leaveEnd);
+        const existingAtt = atts.find((a) => a.id === `${r.date}-${r.no}`);
         await saveDoc("attendance", `${r.date}-${r.no}`, {
           id: `${r.date}-${r.no}`,
           date: r.date,
@@ -1480,18 +1510,20 @@ function writeLocalJson(key, value) {
           no: r.no,
           name: r.name,
           store: empStore,
-          inTime: "",
-          bStart: "",
-          bEnd: "",
-          outTime: "",
+          inTime: hasPartialTime ? (existingAtt?.inTime || "") : "",
+          bStart: hasPartialTime ? (existingAtt?.bStart || "") : "",
+          bEnd: hasPartialTime ? (existingAtt?.bEnd || "") : "",
+          outTime: hasPartialTime ? (existingAtt?.outTime || "") : "",
           status: "请假",
         });
-        const ym = r.date.slice(0, 7);
-        const targetShifts = shifts.filter((s) => s.no === r.no && s.month === ym);
-        for (const sh of targetShifts) {
-          const nextItems = (sh.items || []).filter((it) => it.date !== r.date);
-          if (nextItems.length !== (sh.items || []).length) {
-            await saveDoc("shifts", sh.id, { items: nextItems });
+        if (!hasPartialTime) {
+          const ym = r.date.slice(0, 7);
+          const targetShifts = shifts.filter((s) => s.no === r.no && s.month === ym);
+          for (const sh of targetShifts) {
+            const nextItems = (sh.items || []).filter((it) => it.date !== r.date);
+            if (nextItems.length !== (sh.items || []).length) {
+              await saveDoc("shifts", sh.id, { items: nextItems });
+            }
           }
         }
       } else if (r.cat === "paid") {
@@ -1561,6 +1593,7 @@ function writeLocalJson(key, value) {
           extra,
           comm,
           total,
+          note: old?.note || "",
           ver: old ? old.ver + 1 : 1,
           pub: old?.pub || false,
           conf: keepConfirmed,
@@ -1608,10 +1641,10 @@ function writeLocalJson(key, value) {
 
   const exportCsv = () => {
     const targetSlips = slips.filter((s) => (!filterMonth || s.month === filterMonth) && matchStore(s.no));
-    const rows = [["月份", "归属店铺", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态"], ...targetSlips.map((s) => {
+    const rows = [["月份", "归属店铺", "工号", "姓名", "工时", "基本工资", "加班深夜", "交通费", "应发总额", "确认状态", "备注/备考"], ...targetSlips.map((s) => {
       const emp = emps.find((x) => x.no === s.no);
       const stKey = emp?.store || "nishikawaguchi";
-      return [s.month, t.stores[stKey] || stKey, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认"];
+      return [s.month, t.stores[stKey] || stKey, s.no, s.name, s.wh, s.base, s.extra, s.comm, s.total, s.conf ? `已确认(${s.confAt})` : "未确认", s.note || ""];
     })];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.map(escapeCsvCell).join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
@@ -2048,6 +2081,16 @@ function writeLocalJson(key, value) {
             <div className="space-y-0.5">
               <div className="text-[11px] text-slate-500">应发总额 (円，可手动微调)</div>
               <input type="number" value={editSlipForm.total} onChange={(e) => setEditSlipForm({ ...editSlipForm, total: e.target.value })} className="w-full border rounded px-2.5 py-1.5 font-mono font-bold" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-[11px] text-slate-500">{t.slipNoteLabel}</div>
+              <input
+                type="text"
+                placeholder={t.slipNotePlaceholder}
+                value={editSlipForm.note || ""}
+                onChange={(e) => setEditSlipForm({ ...editSlipForm, note: e.target.value })}
+                className="w-full border rounded px-2.5 py-1.5 text-xs"
+              />
             </div>
             <div className="flex gap-2 pt-1">
               <button type="button" onClick={() => setEditSlipForm(null)} className="flex-1 py-2 border rounded-lg text-xs">取消</button>
@@ -2543,7 +2586,10 @@ function writeLocalJson(key, value) {
                 <div className="bg-white rounded-xl border divide-y">
                   {filteredSlips.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无工资单</div> : filteredSlips.map((s) => (
                     <div key={s.id} className="p-3 flex flex-wrap justify-between items-center gap-2">
-                      <div><strong>{s.no} {s.name}</strong> ({s.month} · v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
+                      <div className="space-y-0.5">
+                        <div><strong>{s.no} {s.name}</strong> ({s.month} · v{s.ver}) · 工时:{s.wh}h · 基本¥{Number(s.base || 0).toLocaleString()} + 加班深夜¥{s.extra} + 交通¥{s.comm} = <strong className="text-blue-700">¥{Number(s.total || 0).toLocaleString()}</strong></div>
+                        {s.note && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 inline-block">{t.slipNoteLabel}: {s.note}</div>}
+                      </div>
                       <div className="flex items-center gap-2 text-xs">
                         <span>{s.conf ? `${t.confirmed}(${s.confAt})` : s.pub ? "已发布/待确认" : "未发布"}</span>
                         <button
@@ -2551,6 +2597,7 @@ function writeLocalJson(key, value) {
                           onClick={() =>
                             setEditSlipForm({
                               ...s,
+                              note: s.note || "",
                               origTotal: Number(s.total || 0),
                             })
                           }
@@ -3019,8 +3066,25 @@ function writeLocalJson(key, value) {
                         </div>
                       ) : (
                         <div className="space-y-1">
-                          <div className="text-xs text-slate-500">{reqForm.cat === "fix" ? t.fixDateLabel : reqForm.cat === "rate" ? t.rateDateLabel : "选择日期"}</div>
+                          <div className="text-xs text-slate-500">
+                            {reqForm.cat === "fix" ? t.fixDateLabel : reqForm.cat === "rate" ? t.rateDateLabel : reqForm.cat === "leave" ? t.leaveDateLabel : "选择日期"}
+                          </div>
                           <input type="date" value={reqForm.date} onChange={(e) => setReqForm({ ...reqForm, date: e.target.value })} className="w-full border rounded px-2.5 py-1.5" />
+                        </div>
+                      )}
+                      {reqForm.cat === "leave" && (
+                        <div className="space-y-2 p-2.5 bg-amber-50/70 rounded-xl border border-amber-200">
+                          <div className="text-[11px] text-amber-900 font-medium">{t.leaveTimeHint}</div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.startTimeLabel}</div>
+                              <input type="time" value={reqForm.leaveStart} onChange={(e) => setReqForm({ ...reqForm, leaveStart: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-500">{t.endTimeLabel}</div>
+                              <input type="time" value={reqForm.leaveEnd} onChange={(e) => setReqForm({ ...reqForm, leaveEnd: e.target.value })} className="w-full border rounded px-2.5 py-1.5 bg-white" />
+                            </div>
+                          </div>
                         </div>
                       )}
                       {reqForm.cat === "fix" && (
@@ -3070,6 +3134,7 @@ function writeLocalJson(key, value) {
                         <div key={s.id} className="p-3 bg-slate-50 rounded border space-y-1.5">
                           <div className="flex justify-between font-bold"><span>{s.month} (v{s.ver})</span><span>¥{Number(s.total || 0).toLocaleString()}</span></div>
                           <div className="text-xs text-slate-600">基本¥{s.base} · 加班深夜¥{s.extra} · {t.trafficShort}¥{s.comm}</div>
+                          {s.note && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">{t.slipNoteLabel}：{s.note}</div>}
                           {s.conf ? <div className="text-xs text-emerald-700">✓ {t.confirmed} ({s.confAt})</div> : (
                             <button onClick={() => { saveDoc("payslips", s.id, { conf: true, confAt: now.full }); notify("✓ 已确认工资单"); }} className={`w-full py-1.5 bg-emerald-600 text-white rounded text-xs ${btnPress}`}>{t.confirmSlip}</button>
                           )}
