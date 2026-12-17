@@ -52,7 +52,7 @@ const T = {
     admin: "管理员后台",
     emp: "员工个人端",
     kiosk: "打卡终端",
-    demo: "一键初始化测试数据",
+    batchShiftBtn: "批量补录排班",
     attCsv: "导出考勤 CSV",
     csv: "导出工资 CSV",
     empTab: "员工管理",
@@ -177,16 +177,16 @@ const T = {
     summaryHours: "本月工时",
     summaryPay: "本月预计/实算收入",
     manualAttBtn: "手动补录/修改考勤",
-    attGroupView: "按员工折叠汇总",
-    attFlatView: "逐条明细",
+    attGroupView: "按人折叠",
+    attFlatView: "逐条列表",
     expandAllBtn: "全部展开",
     collapseAllBtn: "全部收起",
     allEmpsOption: "全部员工",
     allStatusOption: "全部状态",
-    specialStatusOption: "仅看特殊/异常状态",
-    missingOutOption: "仅看未退勤",
+    specialStatusOption: "特殊状态/缺退勤",
+    missingOutOption: "缺下班打卡",
+    searchEmpPlaceholder: "搜工号/姓名/日期",
     missingOutBadge: "未退勤",
-    searchEmpPlaceholder: "搜索工号 / 姓名 / 日期",
     monthFilterLabel: "筛选月份",
     allMonths: "全部月份",
     cats: { fix: "补卡修改", comp: "调休（休息+补班）", paid: "有薪休假", rate: "时薪变更申请" },
@@ -199,7 +199,7 @@ const T = {
     admin: "管理者画面",
     emp: "従業員マイページ",
     kiosk: "打刻端末",
-    demo: "テストデータ初期化",
+    batchShiftBtn: "シフト一括登録",
     attCsv: "勤怠 CSV 出力",
     csv: "給与 CSV 出力",
     empTab: "社員管理",
@@ -325,15 +325,15 @@ const T = {
     summaryPay: "今月収入目安",
     manualAttBtn: "勤怠手入力・修正",
     attGroupView: "社員別折りたたみ",
-    attFlatView: "明細一覧",
+    attFlatView: "全件リスト",
     expandAllBtn: "すべて展開",
     collapseAllBtn: "すべて折りたたむ",
     allEmpsOption: "全社員",
     allStatusOption: "全ステータス",
-    specialStatusOption: "特殊・要確認のみ",
-    missingOutOption: "未退勤のみ",
+    specialStatusOption: "特殊・未退勤",
+    missingOutOption: "退勤打刻なし",
+    searchEmpPlaceholder: "社員番号・氏名・日付検索",
     missingOutBadge: "未退勤",
-    searchEmpPlaceholder: "社員番号・氏名・日付で検索",
     monthFilterLabel: "対象月",
     allMonths: "全期間",
     cats: { fix: "打刻修正", comp: "振替休日（休日・振替日）", paid: "有給休暇", rate: "時給変更申請" },
@@ -574,190 +574,8 @@ function writeLocalJson(key, value) {
     if (typeof window !== "undefined") window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // ignore storage quota errors
-  const DEC_2026_SHIFTS = [
-  {
-    no: "P-002", name: "周阳",
-    days: {
-      "2026-12-01": ["09:00", "16:00"], "2026-12-02": ["09:00", "16:00"], "2026-12-03": ["09:00", "16:00"],
-      "2026-12-07": ["09:00", "16:00"], "2026-12-08": ["09:00", "16:00"], "2026-12-09": ["09:00", "16:00"], "2026-12-10": ["09:00", "16:00"],
-      "2026-12-14": ["09:00", "16:00"], "2026-12-15": ["09:00", "16:00"], "2026-12-16": ["09:00", "16:00"], "2026-12-17": ["09:00", "16:00"],
-      "2026-12-21": ["09:00", "16:00"], "2026-12-22": ["09:00", "16:00"], "2026-12-23": ["09:00", "16:00"], "2026-12-24": ["09:00", "16:00"],
-      "2026-12-28": ["09:00", "16:00"],
-    },
-  },
-  {
-    no: "P-003", name: "林营",
-    days: {
-      "2026-12-02": ["10:00", "16:00"], "2026-12-03": ["09:30", "16:00"], "2026-12-04": ["09:30", "16:00"],
-      "2026-12-09": ["09:30", "16:00"], "2026-12-10": ["09:30", "16:00"], "2026-12-11": ["09:30", "16:00"],
-      "2026-12-16": ["09:30", "16:00"], "2026-12-17": ["09:30", "16:00"], "2026-12-18": ["09:30", "16:00"],
-      "2026-12-23": ["09:30", "16:00"], "2026-12-24": ["09:30", "16:00"], "2026-12-25": ["09:30", "16:00"],
-      "2026-12-30": ["09:30", "16:00"],
-    },
-  },
-  {
-    no: "P-004", name: "鄭鴻鴻",
-    days: {
-      "2026-12-01": ["10:00", "16:00"], "2026-12-02": ["10:00", "16:00"], "2026-12-03": ["10:00", "16:00"], "2026-12-04": ["10:00", "16:00"],
-      "2026-12-09": ["10:00", "16:00"], "2026-12-10": ["10:00", "16:00"], "2026-12-11": ["10:00", "16:00"],
-      "2026-12-15": ["10:00", "16:00"], "2026-12-16": ["10:00", "16:00"], "2026-12-17": ["10:00", "16:00"], "2026-12-18": ["10:00", "16:00"],
-      "2026-12-22": ["10:00", "16:00"], "2026-12-23": ["10:00", "16:00"], "2026-12-24": ["10:00", "16:00"], "2026-12-25": ["10:00", "16:00"],
-      "2026-12-30": ["10:00", "16:00"],
-    },
-  },
-  {
-    no: "P-006", name: "刘露",
-    days: {
-      "2026-12-02": ["14:00", "18:00"], "2026-12-03": ["14:00", "18:00"], "2026-12-04": ["14:00", "18:00"],
-      "2026-12-08": ["14:00", "18:00"], "2026-12-09": ["14:00", "18:00"], "2026-12-10": ["14:00", "18:00"], "2026-12-11": ["14:00", "18:00"],
-      "2026-12-14": ["14:00", "18:00"], "2026-12-15": ["14:00", "18:00"], "2026-12-16": ["14:00", "18:00"],
-      "2026-12-21": ["14:00", "18:00"], "2026-12-22": ["14:00", "18:00"], "2026-12-23": ["14:00", "18:00"], "2026-12-24": ["14:00", "18:00"], "2026-12-25": ["14:00", "18:00"],
-      "2026-12-28": ["14:00", "18:00"], "2026-12-30": ["14:00", "18:00"],
-    },
-  },
-  {
-    no: "P-008", name: "庞若涵",
-    days: {
-      "2026-12-01": ["13:00", "18:00"], "2026-12-04": ["13:00", "18:00"],
-      "2026-12-07": ["13:00", "18:00"], "2026-12-08": ["13:00", "18:00"], "2026-12-10": ["13:00", "18:00"], "2026-12-11": ["13:00", "18:00"],
-      "2026-12-15": ["13:00", "18:00"], "2026-12-18": ["13:00", "18:00"],
-      "2026-12-21": ["13:00", "18:00"], "2026-12-22": ["13:00", "18:00"], "2026-12-24": ["13:00", "18:00"], "2026-12-25": ["13:00", "18:00"],
-      "2026-12-28": ["13:00", "18:00"],
-    },
-  },
-  {
-    no: "P-010", name: "黄春梅",
-    days: {
-      "2026-12-01": ["09:00", "16:00"], "2026-12-02": ["09:00", "16:00"], "2026-12-03": ["09:00", "16:00"], "2026-12-04": ["09:00", "16:00"],
-      "2026-12-25": ["09:00", "16:00"],
-      "2026-12-28": ["09:00", "16:00"],
-    },
-  },
-  {
-    no: "P-012", name: "郎朗",
-    days: {
-      "2026-12-01": ["10:00", "16:00"], "2026-12-03": ["10:00", "16:00"], "2026-12-04": ["10:00", "16:00"],
-      "2026-12-07": ["10:00", "16:00"], "2026-12-09": ["10:00", "16:00"], "2026-12-11": ["10:00", "16:00"],
-      "2026-12-14": ["10:00", "16:00"], "2026-12-17": ["10:00", "16:00"], "2026-12-18": ["10:00", "16:00"],
-      "2026-12-21": ["10:00", "16:00"], "2026-12-23": ["10:00", "16:00"],
-      "2026-12-28": ["10:00", "16:00"],
-    },
-  },
-  {
-    no: "P-013", name: "姚意林",
-    days: {
-      "2026-12-01": ["13:00", "18:00"], "2026-12-02": ["13:00", "18:00"], "2026-12-03": ["13:30", "18:00"],
-      "2026-12-07": ["13:00", "17:00"], "2026-12-08": ["13:00", "18:00"], "2026-12-09": ["13:00", "18:00"], "2026-12-10": ["13:00", "18:00"],
-      "2026-12-14": ["13:00", "17:00"], "2026-12-15": ["13:00", "18:00"], "2026-12-16": ["13:00", "18:00"], "2026-12-17": ["13:00", "18:00"],
-      "2026-12-21": ["13:00", "17:00"], "2026-12-22": ["13:00", "18:00"], "2026-12-23": ["13:00", "18:00"], "2026-12-24": ["13:00", "18:00"],
-      "2026-12-28": ["13:00", "17:00"],
-    },
-  },
-  {
-    no: "P-015", name: "包爽",
-    days: {
-      "2026-12-04": ["09:00", "16:00"],
-      "2026-12-07": ["09:00", "16:00"], "2026-12-11": ["09:00", "16:00"],
-      "2026-12-14": ["09:00", "16:00"], "2026-12-18": ["09:00", "16:00"],
-      "2026-12-21": ["09:00", "16:00"], "2026-12-25": ["09:00", "16:00"],
-      "2026-12-28": ["09:00", "16:00"],
-    },
-  },
-  {
-    no: "P-021", name: "余玥羲",
-    days: {
-      "2026-12-02": ["09:00", "16:00"], "2026-12-04": ["09:00", "16:00"],
-      "2026-12-07": ["09:00", "16:00"], "2026-12-09": ["09:00", "16:00"], "2026-12-11": ["09:00", "16:00"],
-      "2026-12-14": ["09:00", "16:00"], "2026-12-16": ["09:00", "16:00"], "2026-12-18": ["09:00", "16:00"],
-      "2026-12-21": ["09:00", "16:00"],
-      "2026-12-30": ["09:00", "16:00"],
-    },
-  },
-  {
-    no: "P-022", name: "尚明明",
-    days: {
-      "2026-12-01": ["09:00", "16:00"], "2026-12-03": ["09:00", "16:00"], "2026-12-04": ["09:00", "16:00"],
-      "2026-12-07": ["09:00", "16:00"], "2026-12-08": ["09:00", "16:00"], "2026-12-10": ["09:00", "16:00"], "2026-12-11": ["09:00", "16:00"],
-      "2026-12-14": ["09:00", "16:00"], "2026-12-15": ["09:00", "16:00"], "2026-12-17": ["09:00", "16:00"], "2026-12-18": ["09:00", "16:00"],
-      "2026-12-21": ["09:00", "16:00"], "2026-12-24": ["09:00", "16:00"], "2026-12-25": ["09:00", "16:00"],
-      "2026-12-28": ["09:00", "16:00"],
-    },
-  },
-  {
-    no: "P-005", name: "张玉博",
-    days: {
-      "2026-12-01": ["09:00", "12:00"], "2026-12-02": ["09:00", "12:00"], "2026-12-03": ["09:00", "12:00"], "2026-12-04": ["09:00", "12:00"], "2026-12-06": ["09:00", "18:00"],
-      "2026-12-07": ["09:00", "12:00"], "2026-12-08": ["09:00", "12:00"], "2026-12-09": ["09:00", "12:00"],
-      "2026-12-25": ["09:00", "12:00"],
-    },
-  },
-  {
-    no: "P-011", name: "何笑宇",
-    days: {
-      "2026-12-01": ["14:00", "18:00"],
-      "2026-12-07": ["14:00", "18:00"], "2026-12-08": ["14:00", "18:00"], "2026-12-11": ["14:00", "18:00"], "2026-12-13": ["09:00", "18:00"],
-      "2026-12-14": ["14:00", "18:00"], "2026-12-15": ["14:00", "18:00"], "2026-12-16": ["14:00", "18:00"], "2026-12-17": ["14:00", "18:00"], "2026-12-18": ["14:00", "18:00"], "2026-12-20": ["09:00", "18:00"],
-      "2026-12-21": ["13:00", "18:00"], "2026-12-22": ["13:00", "18:00"], "2026-12-23": ["13:00", "18:00"], "2026-12-24": ["13:00", "18:00"], "2026-12-25": ["13:00", "18:00"], "2026-12-27": ["09:00", "18:00"],
-      "2026-12-28": ["13:00", "18:00"], "2026-12-30": ["09:00", "18:00"],
-    },
-  },
-  {
-    no: "P-019", name: "钱政燃",
-    days: {
-      "2026-12-01": ["09:00", "12:00"], "2026-12-02": ["09:00", "12:00"], "2026-12-03": ["09:00", "12:00"], "2026-12-04": ["09:00", "12:00"], "2026-12-06": ["09:00", "18:00"],
-      "2026-12-07": ["09:00", "12:00"], "2026-12-09": ["09:00", "12:00"], "2026-12-10": ["09:00", "12:00"], "2026-12-11": ["09:00", "12:00"], "2026-12-13": ["09:00", "18:00"],
-      "2026-12-14": ["09:00", "12:00"], "2026-12-15": ["09:00", "12:00"], "2026-12-16": ["09:00", "12:00"], "2026-12-18": ["09:00", "12:00"], "2026-12-20": ["09:00", "18:00"],
-      "2026-12-21": ["09:00", "12:00"], "2026-12-22": ["09:00", "12:00"], "2026-12-23": ["09:00", "12:00"], "2026-12-24": ["09:00", "12:00"], "2026-12-25": ["09:00", "12:00"], "2026-12-27": ["09:00", "18:00"],
-      "2026-12-28": ["09:00", "18:00"], "2026-12-30": ["09:00", "18:00"],
-    },
-  },
-  {
-    no: "P-001", name: "姚俊雄",
-    days: {
-      "2026-12-01": ["09:00", "18:00"], "2026-12-02": ["09:00", "18:00"], "2026-12-03": ["09:00", "14:00"],
-      "2026-12-07": ["09:00", "18:00"], "2026-12-08": ["09:00", "18:00"], "2026-12-09": ["09:00", "18:00"], "2026-12-10": ["09:00", "14:00"],
-      "2026-12-14": ["09:00", "18:00"], "2026-12-15": ["09:00", "18:00"], "2026-12-16": ["09:00", "18:00"], "2026-12-17": ["09:00", "14:00"],
-    },
-  },
-  {
-    no: "P-009", name: "早川",
-    days: {
-      "2026-12-02": ["11:30", "16:00"], "2026-12-03": ["14:30", "19:30"], "2026-12-04": ["11:30", "19:00"],
-      "2026-12-08": ["10:00", "19:00"], "2026-12-09": ["10:00", "19:00"], "2026-12-10": ["10:00", "19:00"], "2026-12-11": ["10:00", "19:00"],
-      "2026-12-14": ["10:00", "19:00"], "2026-12-17": ["10:00", "19:00"], "2026-12-18": ["10:00", "19:00"],
-      "2026-12-22": ["11:30", "20:30"], "2026-12-24": ["11:30", "20:30"], "2026-12-25": ["11:30", "20:30"],
-      "2026-12-29": ["11:30", "20:30"],
-    },
-  },
-  {
-    no: "P-016", name: "宋一凡",
-    days: {
-      "2026-12-04": ["10:00", "18:00"],
-      "2026-12-10": ["13:00", "18:00"], "2026-12-11": ["10:00", "17:00"],
-      "2026-12-17": ["13:00", "18:00"], "2026-12-18": ["10:00", "17:00"],
-      "2026-12-24": ["13:00", "18:00"], "2026-12-25": ["10:00", "17:00"],
-    },
-  },
-  {
-    no: "P-017", name: "熊思祺",
-    days: {
-      "2026-12-01": ["10:00", "17:00"], "2026-12-03": ["10:00", "17:00"], "2026-12-04": ["10:00", "17:00"],
-      "2026-12-07": ["10:00", "17:00"], "2026-12-08": ["10:00", "17:00"], "2026-12-10": ["10:00", "17:00"], "2026-12-11": ["10:00", "17:00"],
-      "2026-12-15": ["10:00", "17:00"], "2026-12-16": ["10:00", "17:00"], "2026-12-17": ["10:00", "17:00"],
-      "2026-12-21": ["10:00", "17:00"], "2026-12-22": ["10:00", "17:00"], "2026-12-23": ["10:00", "17:00"],
-    },
-  },
-  {
-    no: "P-018", name: "闫星宇",
-    days: {
-      "2026-12-10": ["14:00", "19:00"], "2026-12-11": ["14:00", "19:00"],
-      "2026-12-14": ["14:00", "19:00"], "2026-12-15": ["14:00", "19:00"], "2026-12-16": ["14:00", "19:00"], "2026-12-17": ["14:00", "19:00"], "2026-12-18": ["14:00", "19:00"],
-      "2026-12-21": ["14:00", "19:00"], "2026-12-22": ["09:00", "18:00"], "2026-12-23": ["09:00", "18:00"],
-      "2026-12-28": ["09:00", "18:00"],
-    },
-  },
-];
-export default function App() {
+  }
+}export default function App() {
   const isKioskLockedMode =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("mode") === "kiosk";
@@ -767,13 +585,15 @@ export default function App() {
   const [tab, setTab] = useState("empTab");
   const [empSubTab, setEmpSubTab] = useState("att");
   const [empAttView, setEmpAttView] = useState("list");
-  const [attViewMode, setAttViewMode] = useState("grouped");
-  const [attEmpFilter, setAttEmpFilter] = useState("");
-  const [attStatusFilter, setAttStatusFilter] = useState("");
-  const [attSearch, setAttSearch] = useState("");
-  const [expandedAttNos, setExpandedAttNos] = useState({});
   const [filterMonth, setFilterMonth] = useState(jstNow().month);
   const [filterStore, setFilterStore] = useState("");
+  const [attSearch, setAttSearch] = useState("");
+  const [attEmpFilter, setAttEmpFilter] = useState("");
+  const [attStatusFilter, setAttStatusFilter] = useState("");
+  const [attViewMode, setAttViewMode] = useState("grouped");
+  const [expandedAttNos, setExpandedAttNos] = useState({});
+  const [batchShiftOpen, setBatchShiftOpen] = useState(false);
+  const [batchShiftText, setBatchShiftText] = useState("");
   const [kioskStore, setKioskStore] = useState("nishikawaguchi");
   const [now, setNow] = useState(jstNow());
   const [authInstance, setAuthInstance] = useState(null);
@@ -791,47 +611,6 @@ export default function App() {
     setBanner({ text, type });
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     bannerTimerRef.current = setTimeout(() => setBanner(null), 4500);
-  };
-  const importDec2026Shifts = async () => {
-    if (!isAdmin) return;
-    await runAction("importDec2026Shifts", async () => {
-      for (const person of DEC_2026_SHIFTS) {
-        const existsEmp = emps.some((e) => (e.no || "").toUpperCase() === person.no.toUpperCase());
-        if (!existsEmp) {
-          await saveDoc("employees", person.no, {
-            no: person.no,
-            name: person.name,
-            email: "",
-            store: "nishikawaguchi",
-            type: "part",
-            rate: 1300,
-            commType: "daily",
-            commRate: 600,
-            pin: "1234",
-            active: true,
-          });
-        }
-        const dates = Object.keys(person.days).sort();
-        const id = `S_2026-12_${person.no}_IMPORT`;
-        await saveDoc("shifts", id, {
-          id,
-          month: "2026-12",
-          no: person.no,
-          name: person.name,
-          items: dates.map((d) => ({
-            date: d,
-            inTime: person.days[d][0],
-            bStart: "12:00",
-            bEnd: "13:00",
-            outTime: person.days[d][1],
-          })),
-          note: "排班表导入（休息默认 12:00-13:00）",
-          status: "confirmed",
-          createdAt: now.full,
-        });
-      }
-      notify(`✓ 已导入 2026-12 排班（${DEC_2026_SHIFTS.length} 人，休息默认 12:00-13:00）`);
-    });
   };
 
   const runAction = async (key, fn) => {
@@ -1153,24 +932,6 @@ export default function App() {
     });
   };
 
-  const initDemo = async () => {
-    if (!isAdmin) return;
-    await runAction("demo", async () => {
-      const m = now.month;
-      for (const e of [
-        { no: "F001", name: "佐藤 健太", email: "", store: "nishikawaguchi", type: "full", rate: 320000, commType: "monthly", commRate: 15000, pin: "1234", active: true },
-        { no: "P001", name: "林 美咲", email: "", store: "narimasu", type: "part", rate: 1300, commType: "daily", commRate: 650, pin: "2222", active: true },
-      ]) await saveDoc("employees", e.no, e);
-      for (const a of [
-        { id: `${m}-01-F001`, date: `${m}-01`, month: m, no: "F001", name: "佐藤 健太", store: "nishikawaguchi", inTime: "09:00", bStart: "12:00", bEnd: "13:00", outTime: "18:00", status: "正常" },
-        { id: `${m}-02-P001`, date: `${m}-02`, month: m, no: "P001", name: "林 美咲", store: "narimasu", inTime: "17:00", bStart: "20:00", bEnd: "20:30", outTime: "23:00", status: "正常" },
-      ]) await saveDoc("attendance", a.id, a);
-      await saveDoc("config", "device", { code: devCode });
-      await saveDoc("config", "deadlines", { payDeadlineDay, shiftDeadlineDay });
-      notify("✓ 测试数据已写入云端");
-    });
-  };
-
   const handleTypeChange = (newType) => {
     setFormEmp((prev) => ({
       ...prev,
@@ -1252,7 +1013,60 @@ export default function App() {
       setManualAttForm((prev) => ({ ...prev, open: false }));
       notify(`✓ 已保存 ${manualAttForm.date} ${manualAttForm.no} 考勤`);
     });
-  };const saveDeadlines = async (e) => {
+  };const handleBatchImportShifts = async () => {
+    if (!isAdmin) return;
+    const lines = batchShiftText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) {
+      return notify("请先粘贴排班数据", "err");
+    }
+
+    await runAction("batchImportShifts", async () => {
+      const grouped = {};
+      for (const line of lines) {
+        const parts = line.split(/[,\t，]+/).map((s) => s.trim());
+        const [noRaw, date, inTime, outTime, bStart = "12:00", bEnd = "13:00"] = parts;
+        if (!noRaw || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !inTime || !outTime) continue;
+        const no = noRaw.toUpperCase();
+        const month = date.slice(0, 7);
+        const key = `${month}_${no}`;
+        if (!grouped[key]) grouped[key] = { month, no, items: [] };
+        grouped[key].items.push({ date, inTime, bStart, bEnd, outTime });
+      }
+
+      const keys = Object.keys(grouped);
+      if (!keys.length) {
+        return notify("未识别到有效排班行，请检查格式（工号,YYYY-MM-DD,上班,下班）", "err");
+      }
+
+      let count = 0;
+      for (const key of keys) {
+        const { month, no, items } = grouped[key];
+        const emp = emps.find((e) => (e.no || "").toUpperCase() === no);
+        const name = emp?.name || no;
+        const id = `S_${month}_${no}_BATCH`;
+        await saveDoc("shifts", id, {
+          id,
+          month,
+          no,
+          name,
+          items: items.sort((a, b) => a.date.localeCompare(b.date)),
+          note: "管理员批量补录",
+          status: "confirmed",
+          createdAt: now.full,
+        });
+        count += items.length;
+      }
+
+      setBatchShiftText("");
+      setBatchShiftOpen(false);
+      notify(`✓ 已批量补录 ${count} 条排班记录`);
+    });
+  };
+
+  const saveDeadlines = async (e) => {
     e.preventDefault();
     if (!isAdmin) return;
     await runAction("saveDeadlines", async () => {
@@ -1755,7 +1569,9 @@ export default function App() {
     notify("✓ 工资 CSV 已开始下载");
   };
 
-  const btnPress = "active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed";  if (!user) {
+  const btnPress = "active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed";
+
+  if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-sm text-slate-800">
         <div className="w-full max-w-sm bg-white p-6 rounded-2xl border shadow-sm space-y-4">
@@ -1829,9 +1645,7 @@ export default function App() {
         </div>
       </div>
     );
-  }
-
-  const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
+  }const myAtts = myEmp ? atts.filter((a) => a.no === myEmp.no) : [];
   const myMonthAtts = myAtts.filter((a) => a.month === now.month);
   const myMonthHours = +(
     myMonthAtts.reduce((sum, a) => sum + calcHours(a, myEmp?.type).payWorkMins, 0) / 60
@@ -1971,11 +1785,8 @@ export default function App() {
               <button onClick={() => setPortal("admin")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "admin" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.admin}</button>
               <button onClick={() => setPortal("emp")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "emp" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.emp}</button>
               <button onClick={() => setPortal("kiosk")} className={`px-2.5 py-1.5 rounded ${btnPress} ${portal === "kiosk" ? "bg-blue-600 text-white" : "bg-slate-100"}`}>{t.kiosk}</button>
-              <button disabled={busyKey === "demo"} onClick={initDemo} className={`px-2.5 py-1.5 rounded bg-emerald-600 text-white ${btnPress}`}>{busyKey === "demo" ? t.submitting : t.demo}</button>
+              <button onClick={() => setBatchShiftOpen(true)} className={`px-2.5 py-1.5 rounded bg-indigo-600 text-white ${btnPress}`}>{t.batchShiftBtn}</button>
             </>
-                    <button disabled={busyKey === "importDec2026Shifts"} onClick={importDec2026Shifts} className={`px-2.5 py-1.5 rounded bg-violet-600 text-white ${btnPress}`}>
-                {busyKey === "importDec2026Shifts" ? t.submitting : "导入12月排班"}
-              </button>
           )}
           <button onClick={() => setLang(lang === "zh" ? "ja" : "zh")} className={`px-2.5 py-1.5 rounded border ${btnPress}`}>{lang === "zh" ? "日本語" : "中文"}</button>
           <button onClick={() => signOut(authInstance)} className={`px-2.5 py-1.5 rounded border text-rose-600 ${btnPress}`}>退出</button>
@@ -1991,6 +1802,40 @@ export default function App() {
           }`}>
             <span>{banner.text}</span>
             <button type="button" onClick={() => setBanner(null)} className="ml-3 opacity-80 hover:opacity-100">×</button>
+          </div>
+        </div>
+      )}
+
+      {batchShiftOpen && isAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setBatchShiftOpen(false)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3 border shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center">
+              <div className="font-bold text-sm text-slate-900">{t.batchShiftBtn}</div>
+              <button type="button" onClick={() => setBatchShiftOpen(false)} className="px-2.5 py-1 bg-slate-100 rounded text-xs">关闭</button>
+            </div>
+            <div className="text-xs text-slate-500 leading-relaxed">
+              每行一条，支持直接从 Excel 复制粘贴（逗号或制表符分隔）：<br />
+              <code className="font-mono text-slate-700">工号,YYYY-MM-DD,上班时间,下班时间,休息开始(可选),休息结束(可选)</code><br />
+              例：<code className="font-mono text-slate-700">P002,2026-12-01,09:00,16:00,12:00,13:00</code>
+            </div>
+            <textarea
+              rows={8}
+              value={batchShiftText}
+              onChange={(e) => setBatchShiftText(e.target.value)}
+              placeholder={"P002,2026-12-01,09:00,16:00,12:00,13:00\nP003,2026-12-02,10:00,16:00,12:00,13:00"}
+              className="w-full border rounded-xl p-2.5 text-xs font-mono"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setBatchShiftOpen(false)} className="px-3 py-1.5 border rounded-lg text-xs">取消</button>
+              <button
+                type="button"
+                disabled={busyKey === "batchImportShifts"}
+                onClick={handleBatchImportShifts}
+                className={`px-3.5 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold ${btnPress}`}
+              >
+                {busyKey === "batchImportShifts" ? t.submitting : "确认补录"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2563,7 +2408,9 @@ export default function App() {
                   </div>
                 )}
               </div>
-            )}{tab === "reqTab" && (
+            )}
+
+            {tab === "reqTab" && (
               <div className="bg-white rounded-xl border divide-y">
                 {filteredReqs.length === 0 ? <div className="p-4 text-xs text-slate-400">当前筛选条件下暂无申请记录</div> : filteredReqs.map((r) => {
                   const detail = formatReqDetail(r, t);
